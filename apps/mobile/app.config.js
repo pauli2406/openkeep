@@ -19,7 +19,14 @@ export default {
     "plugins": [
       "expo-secure-store",
       "expo-document-picker",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-local-authentication",
+        {
+          // Without this string iOS terminates the app the first time it asks for Face ID.
+          "faceIDPermission": "OpenKeep uses Face ID to unlock the app when the app lock is on."
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,

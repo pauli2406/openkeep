@@ -33,3 +33,16 @@ describe("op-sqlite's SQLCipher flag", () => {
     expect(packageJson("../../package.json")["op-sqlite"]?.sqlcipher).toBe(true);
   });
 });
+
+describe("the Face ID usage string", () => {
+  it("is declared, because iOS terminates an app that asks for Face ID without one", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const config = require("../../app.config.js").default as {
+      expo: { plugins: Array<string | [string, Record<string, string>]> };
+    };
+    const plugin = config.expo.plugins.find(
+      (entry) => Array.isArray(entry) && entry[0] === "expo-local-authentication",
+    ) as [string, Record<string, string>] | undefined;
+    expect(plugin?.[1].faceIDPermission).toEqual(expect.stringMatching(/\S/));
+  });
+});
