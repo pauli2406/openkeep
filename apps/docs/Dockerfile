@@ -12,6 +12,8 @@ WORKDIR /app
 FROM base AS prod-deps
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm-workspace.yaml points at these; a frozen install refuses to run without them.
+COPY patches patches
 COPY apps/docs/package.json apps/docs/package.json
 
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm config set store-dir /pnpm/store && pnpm install --prod --frozen-lockfile --filter @openkeep/docs...

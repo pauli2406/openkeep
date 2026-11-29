@@ -1,7 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -299,6 +299,7 @@ export function ScanScreen() {
   const insets = useSafeAreaInsets();
   const shouldUseCache = offline.shouldUseCache || auth.isOfflineSession;
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
+  const route = useRoute<RouteProp<AppStackParamList, "Scan">>();
   const queryClient = useQueryClient();
 
   const [title, setTitle] = useState("");
@@ -562,12 +563,18 @@ export function ScanScreen() {
       return;
     }
 
-    const files: PickedFile[] = result.assets.map((asset) => ({
-      uri: asset.uri,
-      name: asset.name,
-      mimeType: asset.mimeType,
-      size: asset.size,
-    }));
+    acceptFiles(
+      result.assets.map((asset) => ({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        size: asset.size,
+      })),
+    );
+  }
+
+  /** One usable file waits on the draft for its title; anything else goes to the queue. */
+  function acceptFiles(files: PickedFile[]) {
     if (files.length === 1 && classifyFile(files[0]) === "ok") {
       setPages([]);
       setDraftFile(files[0]);
@@ -596,6 +603,24 @@ export function ScanScreen() {
       }),
     );
   }
+
+  // Files from another app's share sheet arrive as a route parameter, once per share.
+  const shared = route.params?.shared;
+  const acceptedShare = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shared || acceptedShare.current === shared.id) return;
+    acceptedShare.current = shared.id;
+    setError("");
+    // Offline nothing uploads, and the draft holds one file: say so rather than
+    // dropping the rest.
+    if (shouldUseCache && shared.files.length > 1) {
+      setError(t("share.offlineSeveral"));
+      return;
+    }
+    acceptFiles(shared.files);
+    // `acceptFiles` is recreated each render; the share id is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared]);
 
   function removePage(id: string) {
     setPages((current) => current.filter((page) => page.id !== id));

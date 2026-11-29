@@ -55,6 +55,7 @@ jest.mock("expo-file-system/legacy", () => ({
   readAsStringAsync: jest.fn(async () => ""),
   writeAsStringAsync: jest.fn(async () => undefined),
   deleteAsync: jest.fn(async () => undefined),
+  copyAsync: jest.fn(async () => undefined),
   downloadAsync: jest.fn(async () => ({ status: 200, uri: "file:///cache/file.pdf" })),
 }));
 
@@ -127,3 +128,22 @@ jest.mock("@op-engineering/op-sqlite", () => ({
   },
   isSQLCipher: () => true,
 }));
+
+// The share sheet's native module. Tests that exercise a share override the
+// context with their own value; the default is "nothing shared".
+jest.mock("expo-share-intent", () => {
+  const React = require("react");
+  const empty = {
+    isReady: true,
+    hasShareIntent: false,
+    shareIntent: { files: null, text: null, webUrl: null, type: null },
+    resetShareIntent: () => {},
+    error: null,
+  };
+  const Context = React.createContext(empty);
+  return {
+    __ShareIntentContext: Context,
+    ShareIntentProvider: ({ children }) => children,
+    useShareIntentContext: () => React.useContext(Context),
+  };
+});
