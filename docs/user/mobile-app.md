@@ -32,21 +32,26 @@ the device.
 
 ## Getting Around
 
-The button at the top left opens the menu, with the same destinations as the web app's
-sidebar:
+The bar at the bottom holds the four places you use most: `Today`, `Documents`, `Review` and
+`Chat`. The number on `Review` is how many documents are waiting. The blue `+` in the middle opens
+import. Tapping the tab you are already on scrolls its list back to the top.
+
+The button at the top left opens the menu. It lists every destination, the same as the web app's
+sidebar, including the three that are not in the bottom bar:
 
 | Where | What it is for |
 |---|---|
 | Today | The queue of open deadlines, filtered by the tiles above it |
 | Documents | The archive as a list, timeline or groups, with filters and bulk actions |
 | Review | One uncertain document at a time |
-| Taxes | One calendar year, assembled the way an accountant thinks |
+| Taxes | One calendar year, assembled the way an accountant thinks (menu only) |
 | Chat | Questions about the whole archive, with citations |
-| Settings | Language, appearance, taxonomy, AI providers, system health, archive |
-| Profile | Your name at the bottom of the menu: two-factor, API tokens, export, sign out |
+| Settings | Language, appearance, taxonomy, AI providers, system health, archive (menu only) |
+| Profile | Your name at the bottom of the menu: two-factor, API tokens, export, sign out (menu only) |
 
 The header stays on every one of them. Its search field opens the omnibar, which works as on
-the web. The sun or moon switches the theme, and the blue button opens import.
+the web, and the sun or moon switches the theme. While you select documents for a bulk action,
+the bottom bar makes room for the action bar.
 
 Swipe a task on `Today` to the left to complete it. Completing a task also resolves its review.
 
