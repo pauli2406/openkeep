@@ -18,6 +18,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createThemedStyles, radii, raisedShadow, useColors, type Colors } from "../theme";
 import { text } from "../typography";
+import { AppLockOverlay } from "../app-lock";
 
 /** A CSS angle as the unit-square endpoints `LinearGradient` wants. */
 function endpoints(angle: number) {
@@ -253,6 +254,7 @@ export function BottomSheet({
           {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
         </View>
       </KeyboardAvoidingView>
+      <AppLockOverlay />
     </Modal>
   );
 }

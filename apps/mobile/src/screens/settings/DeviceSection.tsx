@@ -1,9 +1,10 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Switch, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import Constants from "expo-constants";
 import type { AppStackParamList } from "../../../App";
+import { useAppLock, useUnlockMethodLabel } from "../../app-lock";
 import { useAuth } from "../../auth";
 import { Segmented } from "../../components/layout";
 import { useI18n } from "../../i18n";
@@ -27,6 +28,8 @@ export function DeviceSection() {
   const offline = useOfflineArchive();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const { t } = useI18n();
+  const lock = useAppLock();
+  const methodLabel = useUnlockMethodLabel();
 
   const glyph = (name: string) => (
     <MaterialCommunityIcons name={name as never} size={17} color={colors.muted} />
@@ -68,10 +71,31 @@ export function DeviceSection() {
         description={t("settings.thisDeviceDescription")}
       >
         <View style={styles.rows}>
+          <View style={[styles.row, styles.lockRow]}>
+            {glyph("lock-outline")}
+            <View style={styles.lockText}>
+              <Text style={styles.rowLabel}>{t("appLock.title")}</Text>
+              <Text style={styles.lockHint}>
+                {lock.available && methodLabel
+                  ? t("appLock.description").replace("{method}", methodLabel)
+                  : t("appLock.unavailable")}
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel={t("appLock.title")}
+              disabled={!lock.available && !lock.enabled}
+              value={lock.enabled}
+              onValueChange={(next) =>
+                void lock.setEnabled(next, t(next ? "appLock.promptEnable" : "appLock.promptDisable"))
+              }
+              trackColor={{ false: colors.borderStrong, true: colors.accentFill }}
+              thumbColor={colors.onGradient}
+            />
+          </View>
           <Pressable
             accessibilityRole="button"
             onPress={() => navigation.navigate("OfflineArchive")}
-            style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+            style={({ pressed }) => [styles.row, styles.rowRule, pressed ? styles.rowPressed : null]}
           >
             {glyph("database-outline")}
             <Text style={styles.rowLabel} numberOfLines={1}>
@@ -129,6 +153,19 @@ const useStyles = createThemedStyles((c) => ({
     ...text.rowTitle,
     flexShrink: 0,
     color: c.ink,
+  },
+  lockRow: {
+    alignItems: "flex-start",
+    paddingVertical: 14,
+  },
+  lockText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  lockHint: {
+    ...text.meta,
+    color: c.muted,
   },
   rowValue: {
     ...text.amount,

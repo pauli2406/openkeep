@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
+import { AppLockOverlay, AppLockProvider, useAppLock } from "./src/app-lock";
 import { AuthProvider, useAuth } from "./src/auth";
 import { I18nProvider, useI18n } from "./src/i18n";
 import { SelectionModeProvider } from "./src/selection-mode";
@@ -127,12 +128,13 @@ function AppNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
   const auth = useAuth();
   const { t } = useI18n();
   const offline = useOfflineArchive();
+  const lock = useAppLock();
 
   const hasCachedDocuments = offline.cacheSummary.documentCount > 0;
 
   // The type scale is only right once the bundled faces are registered, so the
   // splash keeps the app behind the same gate that already waits on auth.
-  if (!fontsLoaded || !appearance.isReady || auth.isLoading || !offline.isReady) {
+  if (!fontsLoaded || !appearance.isReady || auth.isLoading || !offline.isReady || !lock.isReady) {
     return (
       <SafeAreaView style={styles.loadingRoot}>
         <ActivityIndicator size="large" color={colors.accent} />
@@ -262,14 +264,17 @@ function AppShell() {
 
   return (
     <I18nProvider language={auth.user?.preferences.uiLanguage}>
-      <OfflineArchiveProvider>
-        <SelectionModeProvider>
-          <NavigationContainer theme={theme}>
-            <StatusBar style={isDark ? "light" : "dark"} />
-            <AppNavigator fontsLoaded={fontsLoaded} />
-          </NavigationContainer>
-        </SelectionModeProvider>
-      </OfflineArchiveProvider>
+      <AppLockProvider>
+        <OfflineArchiveProvider>
+          <SelectionModeProvider>
+            <NavigationContainer theme={theme}>
+              <StatusBar style={isDark ? "light" : "dark"} />
+              <AppNavigator fontsLoaded={fontsLoaded} />
+            </NavigationContainer>
+            <AppLockOverlay />
+          </SelectionModeProvider>
+        </OfflineArchiveProvider>
+      </AppLockProvider>
     </I18nProvider>
   );
 }

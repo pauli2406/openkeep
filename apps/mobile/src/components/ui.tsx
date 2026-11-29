@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppLockOverlay } from "../app-lock";
 import { useI18n } from "../i18n";
 import {
   cardShadow,
@@ -57,6 +58,7 @@ export function FullScreenModal({
         <SafeAreaView style={style} edges={["top", "bottom"]}>
           {children}
         </SafeAreaView>
+        <AppLockOverlay />
       </SafeAreaProvider>
     </Modal>
   );
