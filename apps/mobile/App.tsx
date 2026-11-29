@@ -28,7 +28,7 @@ import { OfflineArchiveScreen } from "./src/screens/OfflineArchiveScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { TaxesScreen } from "./src/screens/TaxesScreen";
-import { AppDrawer, AppHeader, ShellProvider, useShell } from "./src/components/shell";
+import { AppDrawer, AppHeader, AppTabBar, ShellProvider, useShell } from "./src/components/shell";
 import { Omnibar } from "./src/components/Omnibar";
 import { CorrespondentDossierScreen } from "./src/screens/CorrespondentDossierScreen";
 import { CorrespondentsScreen } from "./src/screens/CorrespondentsScreen";
@@ -53,8 +53,8 @@ export type AppStackParamList = {
 
 /**
  * The primary destinations, the same as the web client's sidebar. A tab navigator
- * keeps each one mounted while you move around; its bar is hidden, because the
- * drawer is what navigates.
+ * keeps each one mounted while you move around. The bottom bar carries the four a
+ * thumb reaches for most; the drawer carries all of them.
  */
 export type HomeTabParamList = {
   Today: undefined;
@@ -87,7 +87,7 @@ function HomeNavigator() {
     <SafeAreaView edges={["top"]} style={styles.shell}>
       <AppHeader />
       <Tabs.Navigator
-        tabBar={() => null}
+        tabBar={(props) => <AppTabBar {...props} />}
         screenListeners={{
           state: (e) => {
             const state = (e.data as { state: { index: number; routeNames: string[] } }).state;

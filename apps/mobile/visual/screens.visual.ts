@@ -35,8 +35,15 @@ type Screen = {
 const onScreen = (page: Page, text: string, exact = false) =>
   page.getByText(text, { exact }).filter({ visible: true }).first();
 
-/** The primary destinations live in the drawer, as on the web at phone width. */
+/** Reached from the tab bar, the way a thumb gets there. */
+const IN_TAB_BAR = new Set(["Today", "Documents", "Review", "Chat"]);
+
+/** The tab bar carries four destinations; the drawer carries the rest. */
 const tab = (label: string): Reach => async (page) => {
+  if (IN_TAB_BAR.has(label)) {
+    await page.getByRole("tab", { name: new RegExp(`^${label}`) }).click();
+    return;
+  }
   await page.getByRole("button", { name: "Open menu", exact: true }).click();
   await page
     .getByRole("button", { name: new RegExp(`^${label}`) })

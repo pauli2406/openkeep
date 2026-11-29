@@ -14,17 +14,25 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AppStackParamList, HomeTabParamList } from "../../App";
 import { useAuth } from "../auth";
 import { useDashboardInsights } from "../hooks/useDashboardInsights";
+import { useKeyboardShown } from "../hooks/useKeyboardShown";
+import { useSelectionMode } from "../selection-mode";
 import { useI18n } from "../i18n";
 import { createThemedStyles, radii, useAppearance, useColors } from "../theme";
 import { fonts, text } from "../typography";
 import { Gradient } from "./layout";
-import { SHELL_HEADER_HEIGHT, ShellContext, useShell } from "./shell-context";
+import {
+  SHELL_HEADER_HEIGHT,
+  SHELL_TAB_BAR_HEIGHT,
+  ShellContext,
+  useShell,
+} from "./shell-context";
 
-export { useInShell, useShell } from "./shell-context";
+export { useBottomInset, useInShell, useShell } from "./shell-context";
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<keyof HomeTabParamList>("Today");
@@ -36,6 +44,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const openOmnibar = useCallback(() => setOmnibarOpen(true), []);
   const closeOmnibar = useCallback(() => setOmnibarOpen(false), []);
 
+  const selection = useSelectionMode();
+  const keyboardShown = useKeyboardShown();
+  // iOS draws its keyboard over the tab bar. Android resizes the window instead,
+  // which would carry the bar up and park it between the composer and the keys.
+  const tabBarVisible = !selection.selecting && !(Platform.OS === "android" && keyboardShown);
+
   const value = useMemo(
     () => ({
       active,
@@ -46,8 +60,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       omnibarOpen,
       openOmnibar,
       closeOmnibar,
+      tabBarVisible,
     }),
-    [active, drawerOpen, openDrawer, closeDrawer, omnibarOpen, openOmnibar, closeOmnibar],
+    [
+      active,
+      drawerOpen,
+      openDrawer,
+      closeDrawer,
+      omnibarOpen,
+      openOmnibar,
+      closeOmnibar,
+      tabBarVisible,
+    ],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
@@ -70,7 +94,6 @@ export function AppHeader() {
   const { t } = useI18n();
   const shell = useShell();
   const appearance = useAppearance();
-  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const isDark = appearance.theme === "dark";
 
   return (
@@ -110,17 +133,107 @@ export function AppHeader() {
           color={colors.muted}
         />
       </Pressable>
+    </View>
+  );
+}
 
+/** The destinations a thumb reaches for; the drawer keeps the rest. */
+const TAB_BAR_ROUTES: Array<{ route: keyof HomeTabParamList; icon: string; activeIcon: string }> = [
+  { route: "Today", icon: "weather-sunset-up", activeIcon: "weather-sunset-up" },
+  { route: "Documents", icon: "file-multiple-outline", activeIcon: "file-multiple" },
+  { route: "Review", icon: "clipboard-check-outline", activeIcon: "clipboard-check" },
+  { route: "Chat", icon: "message-text-outline", activeIcon: "message-text" },
+];
+
+const TAB_LABEL_KEYS = {
+  Today: "tabs.today",
+  Documents: "tabs.documents",
+  Review: "tabs.review",
+  Chat: "tabs.chat",
+} as const;
+
+/**
+ * The bottom bar: four destinations and, in the middle, the way documents get
+ * in. Taxes, settings and the account stay in the drawer, where the web client
+ * keeps them too.
+ */
+export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
+  const styles = useStyles();
+  const colors = useColors();
+  const { t } = useI18n();
+  const shell = useShell();
+  const insights = useDashboardInsights();
+
+  if (!shell.tabBarVisible) return null;
+
+  const focused = state.routeNames[state.index];
+  const pendingReview = insights.data?.stats.pendingReview ?? 0;
+
+  const press = (route: keyof HomeTabParamList) => {
+    const target = state.routes.find((entry) => entry.name === route);
+    if (!target) return;
+    const event = navigation.emit({ type: "tabPress", target: target.key, canPreventDefault: true });
+    // A second tap on the current tab is the screen's to handle: it scrolls to the top.
+    if (focused !== route && !event.defaultPrevented) {
+      navigation.navigate(route);
+    }
+  };
+
+  const tab = (entry: (typeof TAB_BAR_ROUTES)[number]) => {
+    const active = focused === entry.route;
+    const label = t(TAB_LABEL_KEYS[entry.route as keyof typeof TAB_LABEL_KEYS]);
+    const count = entry.route === "Review" ? pendingReview : 0;
+    return (
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("screens.scanUpload")}
-        onPress={() => navigation.navigate("Scan")}
-        hitSlop={4}
+        key={entry.route}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={count ? `${label} ${count}` : label}
+        onPress={() => press(entry.route)}
+        style={styles.tab}
       >
-        <Gradient name="action" borderRadius={radii.lg} style={styles.importButton}>
-          <MaterialCommunityIcons name="tray-arrow-up" size={18} color={colors.accentFillInk} />
-        </Gradient>
+        <View>
+          <MaterialCommunityIcons
+            name={(active ? entry.activeIcon : entry.icon) as never}
+            size={22}
+            color={active ? colors.accent : colors.muted}
+          />
+          {count ? (
+            <View style={styles.tabBadge}>
+              <Text style={styles.tabBadgeText}>{count > 99 ? "99+" : count}</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text
+          style={[styles.tabLabel, active ? styles.tabLabelActive : null]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
       </Pressable>
+    );
+  };
+
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={[styles.tabBar, { paddingBottom: insets.bottom }]}
+    >
+      {TAB_BAR_ROUTES.slice(0, 2).map(tab)}
+      <View style={styles.tab}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("screens.scanUpload")}
+          onPress={() => navigation.getParent()?.navigate("Scan")}
+          hitSlop={6}
+          style={({ pressed }) => (pressed ? styles.scanPressed : null)}
+        >
+          <Gradient name="action" borderRadius={radii.xl} style={styles.scanButton}>
+            <MaterialCommunityIcons name="plus" size={26} color={colors.accentFillInk} />
+          </Gradient>
+        </Pressable>
+      </View>
+      {TAB_BAR_ROUTES.slice(2).map(tab)}
     </View>
   );
 }
@@ -364,11 +477,58 @@ const useStyles = createThemedStyles((c) => ({
     flex: 1,
     color: c.muted,
   },
-  importButton: {
-    width: 36,
-    height: 36,
+  tabBar: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    backgroundColor: c.app,
+  },
+  tab: {
+    flex: 1,
+    height: SHELL_TAB_BAR_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
+    gap: 2,
+  },
+  tabLabel: {
+    ...text.meta,
+    fontSize: 11,
+    lineHeight: 14,
+    color: c.muted,
+  },
+  tabLabelActive: {
+    fontFamily: fonts.sans.medium,
+    color: c.accent,
+  },
+  tabBadge: {
+    position: "absolute",
+    top: -4,
+    left: 14,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: c.app,
+    backgroundColor: c.accentFill,
+  },
+  tabBadgeText: {
+    ...text.numeric,
+    fontSize: 10,
+    lineHeight: 12,
+    color: c.accentFillInk,
+  },
+  scanButton: {
+    width: 48,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scanPressed: {
+    opacity: 0.85,
   },
   scrim: {
     ...StyleSheet.absoluteFillObject,

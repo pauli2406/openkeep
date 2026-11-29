@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-nativ
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Swipeable } from "react-native-gesture-handler";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useBottomInset } from "../components/shell-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   BULK_THRESHOLDS,
@@ -434,7 +434,7 @@ export function ReviewScreen() {
   const auth = useAuth();
   const { t } = useI18n();
   const offline = useOfflineArchive();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const queryClient = useQueryClient();
   const shouldUseCache = offline.shouldUseCache || auth.isOfflineSession;
@@ -1308,7 +1308,7 @@ export function ReviewScreen() {
                 {snackbar}
 
                 {/* Pinned, however far down the fields the user is. */}
-                <View style={[styles.actionBar, { paddingBottom: Math.max(12, insets.bottom) }]}>
+                <View style={[styles.actionBar, { paddingBottom: Math.max(12, bottomInset) }]}>
                   {actionError ? (
                     <View accessibilityRole="alert" style={styles.actionError}>
                       <MaterialCommunityIcons name="alert-outline" size={15} color={colors.red} />

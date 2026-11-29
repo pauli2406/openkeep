@@ -135,6 +135,7 @@ beforeEach(async () => {
     openOmnibar: jest.fn(),
     omnibarOpen: true,
     closeOmnibar: jest.fn(),
+    tabBarVisible: true,
   };
   mockAuthFetch.mockImplementation(async (path: string) => {
     if (path === "/api/health/providers") return respond({ activeChatProvider: "anthropic" });
