@@ -14,7 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
-import { AppLockOverlay, AppLockProvider, useAppLock } from "./src/app-lock";
+import { AppLockOverlay, AppLockProvider, LockProtected, useAppLock } from "./src/app-lock";
 import { AuthProvider, useAuth } from "./src/auth";
 import { I18nProvider, useI18n } from "./src/i18n";
 import { SelectionModeProvider } from "./src/selection-mode";
@@ -267,10 +267,12 @@ function AppShell() {
       <AppLockProvider>
         <OfflineArchiveProvider>
           <SelectionModeProvider>
-            <NavigationContainer theme={theme}>
-              <StatusBar style={isDark ? "light" : "dark"} />
-              <AppNavigator fontsLoaded={fontsLoaded} />
-            </NavigationContainer>
+            <LockProtected>
+              <NavigationContainer theme={theme}>
+                <StatusBar style={isDark ? "light" : "dark"} />
+                <AppNavigator fontsLoaded={fontsLoaded} />
+              </NavigationContainer>
+            </LockProtected>
             <AppLockOverlay />
           </SelectionModeProvider>
         </OfflineArchiveProvider>

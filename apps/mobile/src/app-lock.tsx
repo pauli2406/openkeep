@@ -108,6 +108,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const [available, setAvailable] = useState(false);
   const [method, setMethod] = useState<UnlockMethod | null>(null);
   const [locked, setLocked] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
   const backgroundedAt = useRef<number | null>(null);
   const prompting = useRef(false);
@@ -141,16 +142,33 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       setAppState(next);
       if (next === "background") {
         backgroundedAt.current = Date.now();
-      } else if (next === "active") {
-        if (enabled && available && shouldRelock(backgroundedAt.current, Date.now())) {
-          autoPrompted.current = false;
-          setLocked(true);
-        }
-        backgroundedAt.current = null;
+        return;
       }
+      if (next !== "active") return;
+      const away = backgroundedAt.current;
+      backgroundedAt.current = null;
+      if (!enabled) return;
+      // The passcode may have been removed or set up while the app was away, so
+      // what can unlock it is asked again before deciding. Until then the archive
+      // stays covered if a lock is due.
+      const due = shouldRelock(away, Date.now());
+      if (due) setChecking(true);
+      void detectMethod()
+        .then((detected) => {
+          setAvailable(detected.available);
+          setMethod(detected.method);
+          if (!detected.available) {
+            // Nothing could open it any more.
+            setLocked(false);
+          } else if (due) {
+            autoPrompted.current = false;
+            setLocked(true);
+          }
+        })
+        .finally(() => setChecking(false));
     });
     return () => subscription.remove();
-  }, [enabled, available]);
+  }, [enabled]);
 
   const unlock = useCallback(async () => {
     if (prompting.current) return false;
@@ -205,11 +223,11 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       locked,
       // iOS takes the app switcher's snapshot as the app goes inactive, so the
       // shield has to be up by then.
-      shielded: locked || (enabled && available && appState !== "active"),
+      shielded: locked || checking || (enabled && available && appState !== "active"),
       unlock,
       setEnabled,
     }),
-    [isReady, enabled, available, method, locked, appState, unlock, setEnabled],
+    [isReady, enabled, available, method, locked, checking, appState, unlock, setEnabled],
   );
 
   return <AppLockContext.Provider value={value}>{children}</AppLockContext.Provider>;
@@ -238,6 +256,27 @@ export function useUnlockMethodLabel() {
   const lock = useAppLock();
   return lock.method ? t(METHOD_KEYS[lock.method]) : null;
 }
+
+/**
+ * Wraps what the lock protects. Covering it is not enough for a screen reader:
+ * TalkBack and VoiceOver would still walk into the content under the shield, so
+ * while it is up the content is taken out of the accessibility tree as well.
+ */
+export function LockProtected({ children }: { children: ReactNode }) {
+  const { shielded } = useAppLock();
+  return (
+    <View
+      testID="app-lock-protected"
+      style={protectedStyle}
+      importantForAccessibility={shielded ? "no-hide-descendants" : "auto"}
+      accessibilityElementsHidden={shielded}
+    >
+      {children}
+    </View>
+  );
+}
+
+const protectedStyle = { flex: 1 } as const;
 
 /**
  * What covers the archive while it is locked. Every modal renders one as well:

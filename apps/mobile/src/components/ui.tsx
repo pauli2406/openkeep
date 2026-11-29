@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppLockOverlay } from "../app-lock";
+import { AppLockOverlay, LockProtected } from "../app-lock";
 import { useI18n } from "../i18n";
 import {
   cardShadow,
@@ -55,9 +55,11 @@ export function FullScreenModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onRequestClose}>
       <SafeAreaProvider>
-        <SafeAreaView style={style} edges={["top", "bottom"]}>
-          {children}
-        </SafeAreaView>
+        <LockProtected>
+          <SafeAreaView style={style} edges={["top", "bottom"]}>
+            {children}
+          </SafeAreaView>
+        </LockProtected>
         <AppLockOverlay />
       </SafeAreaProvider>
     </Modal>

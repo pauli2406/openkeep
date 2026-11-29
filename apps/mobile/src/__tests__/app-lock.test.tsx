@@ -6,6 +6,7 @@ import {
   APP_LOCK_STORAGE_KEY,
   AppLockOverlay,
   AppLockProvider,
+  LockProtected,
   RELOCK_AFTER_MS,
   shouldRelock,
   useAppLock,
@@ -195,6 +196,66 @@ describe("AppLockProvider", () => {
       expect.objectContaining({ promptMessage: "Turn off the app lock" }),
     );
     expect(await AsyncStorage.getItem(APP_LOCK_STORAGE_KEY)).toBe("off");
+  });
+
+  it("takes the archive out of the accessibility tree while the shield is up", async () => {
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: "user_cancel" });
+    const result = await renderThemed(<Text>booting</Text>);
+    await AsyncStorage.setItem(APP_LOCK_STORAGE_KEY, "on");
+    await act(async () =>
+      result.rerender(
+        <AppLockProvider>
+          <LockProtected>
+            <Text>Kontoauszug</Text>
+          </LockProtected>
+          <AppLockOverlay />
+        </AppLockProvider>,
+      ),
+    );
+    await waitFor(() => expect(screen.getByText("OpenKeep is locked")).toBeTruthy());
+
+    const content = screen.getByTestId("app-lock-protected", { includeHiddenElements: true });
+    // TalkBack honours the first, VoiceOver the second.
+    expect(content.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(content.props.accessibilityElementsHidden).toBe(true);
+    expect(screen.queryByText("Kontoauszug")).toBeNull();
+
+    auth.authenticateAsync.mockResolvedValueOnce({ success: true });
+    await act(async () => {
+      await fireEvent.press(screen.getByRole("button", { name: "Unlock with Face ID" }));
+    });
+    await waitFor(() => expect(screen.getByText("Kontoauszug")).toBeTruthy());
+    expect(screen.getByTestId("app-lock-protected").props.importantForAccessibility).toBe("auto");
+  });
+
+  it("opens again by itself once the passcode is gone, rather than locking for good", async () => {
+    await launch("on");
+    await waitFor(() => expect(stateText()).toBe("on/open"));
+
+    await moveTo("background");
+    now += RELOCK_AFTER_MS;
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.NONE);
+    auth.authenticateAsync.mockClear();
+    await moveTo("active");
+
+    await waitFor(() => expect(screen.queryByTestId("app-lock-shield")).toBeNull());
+    expect(stateText()).toBe("on/open");
+    expect(auth.authenticateAsync).not.toHaveBeenCalled();
+  });
+
+  it("applies once a passcode is set up while the app is running", async () => {
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.NONE);
+    await launch("on");
+    expect(stateText()).toBe("on/open");
+
+    await moveTo("background");
+    now += RELOCK_AFTER_MS;
+    auth.getEnrolledLevelAsync.mockResolvedValue(LocalAuthentication.SecurityLevel.SECRET);
+    auth.authenticateAsync.mockResolvedValue({ success: false, error: "user_cancel" });
+    await moveTo("active");
+
+    await waitFor(() => expect(stateText()).toBe("on/locked"));
+    expect(screen.getByRole("button", { name: "Unlock with the device passcode" })).toBeTruthy();
   });
 
   it("draws the lock inside an open full-screen sheet as well", async () => {

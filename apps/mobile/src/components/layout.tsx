@@ -18,7 +18,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { createThemedStyles, radii, raisedShadow, useColors, type Colors } from "../theme";
 import { text } from "../typography";
-import { AppLockOverlay } from "../app-lock";
+import { AppLockOverlay, LockProtected } from "../app-lock";
 
 /** A CSS angle as the unit-square endpoints `LinearGradient` wants. */
 function endpoints(angle: number) {
@@ -222,38 +222,40 @@ export function BottomSheet({
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      {/* A modal is its own window, so the screen's avoiding view never reaches it. */}
-      <KeyboardAvoidingView
-        style={styles.sheetRoot}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <Pressable
-          accessibilityLabel={title}
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-        />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <View style={styles.sheetHandle} />
-          {title ? (
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle} numberOfLines={1}>
-                {title}
-              </Text>
-              <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
-                <MaterialCommunityIcons name="close" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-          ) : null}
-          <ScrollView
-            style={styles.sheetBody}
-            contentContainerStyle={styles.sheetContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
-          {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
-        </View>
-      </KeyboardAvoidingView>
+      <LockProtected>
+        {/* A modal is its own window, so the screen's avoiding view never reaches it. */}
+        <KeyboardAvoidingView
+          style={styles.sheetRoot}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            accessibilityLabel={title}
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+          />
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+            <View style={styles.sheetHandle} />
+            {title ? (
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
+                  {title}
+                </Text>
+                <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
+                  <MaterialCommunityIcons name="close" size={20} color={colors.muted} />
+                </Pressable>
+              </View>
+            ) : null}
+            <ScrollView
+              style={styles.sheetBody}
+              contentContainerStyle={styles.sheetContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+            {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
+          </View>
+        </KeyboardAvoidingView>
+      </LockProtected>
       <AppLockOverlay />
     </Modal>
   );
