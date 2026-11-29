@@ -36,6 +36,7 @@ import { AuthScreen } from "./src/screens/AuthScreen";
 import { createThemedStyles, ThemeProvider, useAppearance, useColors } from "./src/theme";
 import { fontAssets } from "./src/typography";
 import { purgeExports } from "./src/lib";
+import { ShareIntakeProvider, ShareIntakeRouter, type SharedImport } from "./src/share-intake";
 
 export type AppStackParamList = {
   Home: undefined;
@@ -45,7 +46,8 @@ export type AppStackParamList = {
     /** A chat citation: open on the page it is on and highlight it. (#122) */
     citation?: { page: number | null; quote: string };
   };
-  Scan: undefined;
+  /** `shared` carries files from another app's share sheet. (#295) */
+  Scan: { shared?: SharedImport } | undefined;
   OfflineArchive: undefined;
   Correspondents: undefined;
   CorrespondentDossier: { slug: string; name: string };
@@ -116,6 +118,7 @@ function HomeTabs() {
       <HomeNavigator />
       <AppDrawer />
       <Omnibar />
+      <ShareIntakeRouter />
     </ShellProvider>
   );
 }
@@ -209,12 +212,15 @@ function AppNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
 }
 
 function Root() {
-  // The provider is outermost: everything below it, including the loading
-  // screen, reads its colours from the resolved theme.
+  // The share sheet's provider is outermost so a share that starts the app is
+  // caught before anything else mounts. Then the theme: everything below it,
+  // including the loading screen, reads its colours from the resolved theme.
   return (
-    <ThemeProvider>
-      <AppTree />
-    </ThemeProvider>
+    <ShareIntakeProvider>
+      <ThemeProvider>
+        <AppTree />
+      </ThemeProvider>
+    </ShareIntakeProvider>
   );
 }
 

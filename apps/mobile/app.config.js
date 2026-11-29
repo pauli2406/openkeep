@@ -19,7 +19,19 @@ export default {
     "plugins": [
       "expo-secure-store",
       "expo-document-picker",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-share-intent",
+        {
+          // Offered only for what the archive can take: PDFs and images, one or several.
+          "iosActivationRules": "SUBQUERY (extensionItems, $extensionItem, SUBQUERY ($extensionItem.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO \"com.adobe.pdf\" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO \"public.image\").@count >= 1).@count >= 1",
+          // The share sheet's label, and (without the space) the Xcode target's name,
+          // which may not be the app's own "OpenKeep".
+          "iosShareExtensionName": "OpenKeep Import",
+          "androidIntentFilters": ["application/pdf", "image/*"],
+          "androidMultiIntentFilters": ["application/pdf", "image/*"]
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
