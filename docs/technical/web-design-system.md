@@ -89,8 +89,15 @@ on the AI SDK, because the patterns only need plain props.
 `apps/mobile` looks and works the same: the web at phone width is its specification. The same
 theme, Geist and radius scale reach it through `packages/tokens` and `src/typography.ts`, and
 `src/components/layout.tsx` holds its `Gradient`, `GradientPanel`, `IconTile`, `Chip`,
-`Segmented`, `Skeleton` and `BottomSheet`. `src/components/shell.tsx` is the header and sidebar,
-opened as a drawer. A feature added to the web belongs in the app as well.
+`Segmented`, `Skeleton` and `BottomSheet`. `src/components/shell.tsx` is the header and the
+sidebar, opened as a drawer. It also holds the bottom tab bar, the one deliberate departure from
+the web. A phone is held in one hand, so `Today`, `Documents`, `Review`, `Chat` and import sit
+where the thumb is, while the drawer still lists every destination.
+
+A bar pinned to the bottom of a shell screen reads `useBottomInset()` rather than the raw
+safe-area inset. While the tab bar is shown, the tab bar already clears the home indicator, and
+counting it twice would leave a gap. The tab bar steps aside in selection mode and while
+Android's keyboard is up. A feature added to the web belongs in the app as well.
 
 ## Visual baselines
 
