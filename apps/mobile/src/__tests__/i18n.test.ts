@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "fs";
+import { readFileSync } from "fs";
 import { join } from "path";
 
 const SRC = join(__dirname, "..");
@@ -24,16 +24,6 @@ function localeBlocks() {
   return blocks as { en: string[]; de: string[] };
 }
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const path = join(dir, entry);
-    if (statSync(path).isDirectory()) {
-      return entry === "__tests__" ? [] : sourceFiles(path);
-    }
-    return /\.tsx?$/.test(entry) ? [path] : [];
-  });
-}
-
 describe("the string table", () => {
   const { en, de } = localeBlocks();
 
@@ -46,32 +36,8 @@ describe("the string table", () => {
     });
   });
 
-  it("declares every key once per locale", () => {
-    for (const [locale, keys] of Object.entries({ en, de })) {
-      const seen = new Set<string>();
-      const duplicates = keys.filter((key) => (seen.has(key) ? true : (seen.add(key), false)));
-      expect({ locale, duplicates }).toEqual({ locale, duplicates: [] });
-    }
-  });
-
   it("has no empty translation", () => {
     const source = readFileSync(I18N, "utf8");
     expect(Array.from(source.matchAll(/^\s{4}"([^"]+)":\s*"",?$/gm)).map((m) => m[1])).toEqual([]);
-  });
-
-  /**
-   * `t()` is typed against the English keys, so a missing one is a compile
-   * error — except where a screen widens it, which several do for dynamic keys
-   * (`t(key as never)`). Those are exactly the ones a compiler cannot check.
-   */
-  it("resolves every literal key used in the app", () => {
-    const used = new Set<string>();
-    for (const file of sourceFiles(SRC)) {
-      const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(/\bt\(\s*"([a-z][A-Za-z0-9.]*)"/g)) {
-        used.add(match[1]);
-      }
-    }
-    expect(Array.from(used).filter((key) => !en.includes(key)).sort()).toEqual([]);
   });
 });

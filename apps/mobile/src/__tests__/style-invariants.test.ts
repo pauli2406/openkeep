@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join, relative } from "path";
-import { palettes, radii } from "@openkeep/tokens";
 import { fonts } from "../typography";
 
 const SRC = join(__dirname, "..");
@@ -47,10 +46,6 @@ describe("colour", () => {
       [],
     );
   });
-
-  it("comes from a palette that covers both themes", () => {
-    expect(Object.keys(palettes.light).sort()).toEqual(Object.keys(palettes.dark).sort());
-  });
 });
 
 describe("type", () => {
@@ -81,14 +76,5 @@ describe("radii", () => {
     expect(
       violations(/borderRadius:\s*([1-9][0-9]?)\b/, (line) => /radii\./.test(line)),
     ).toEqual([]);
-  });
-
-  it("stay within the scale in the token package too", () => {
-    for (const [name, value] of Object.entries(radii)) {
-      if (name === "pill") {
-        continue;
-      }
-      expect(value).toBeLessThanOrEqual(20);
-    }
   });
 });

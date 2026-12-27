@@ -108,21 +108,12 @@ describe("offline surfaces through the shared routes", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders the empty offline Today without errors", async () => {
-    serveOffline([]);
-    renderDesktopArchive({ route: "/", sessionStatus: "offline" });
-
-    expect(
-      await screen.findByText(/Offline copy — read only/i),
-    ).toBeInTheDocument();
-  });
-
   it("feeds the served list and facets into the documents explorer", async () => {
     serveOffline([column()]);
     renderDesktopArchive({ route: "/documents", sessionStatus: "offline" });
 
     expect(await screen.findAllByText("Stromabrechnung")).not.toHaveLength(0);
     // The derived year facet renders as a filter the cache can honor.
-    expect(await screen.findAllByText(/2026/)).not.toHaveLength(0);
+    expect(await screen.findByRole("checkbox", { name: /2026/ })).toBeInTheDocument();
   });
 });

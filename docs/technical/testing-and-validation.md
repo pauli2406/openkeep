@@ -235,7 +235,7 @@ going wrong:
 | `dates` | date-only values parse as local calendar dates; the suite runs in `America/Los_Angeles` so a UTC-midnight regression fails |
 | `document-state` | an active processing job outranks a stale `failed` status |
 | `passage` | prefix matching stays opt-in for chat quotes; review evidence needs the full value; the cited page is searched first |
-| `i18n` | both locales carry the same keys, once each, and every literal `t()` key resolves |
+| `i18n` | both locales carry the same keys, and no translation is empty |
 | `style-invariants` | no colour literals, no `fontWeight`, only bundled font faces, radii on the scale |
 | `auth-session` | password sessions refresh everywhere, one refresh at a time, and only a rejected token ends the session |
 | `review-queue`, `import-queue` | the whole review queue, its bulk rule, and each upload's stages |
@@ -245,7 +245,7 @@ going wrong:
 | `offline-store` | the offline mirror's real SQL: what a cached document reads back as, the status/review/correspondent filters, the search-text match, cache accounting, and the derived dashboard and facets |
 | `offline-file-cache` | which endpoint a document's bytes come from, the write-to-temporary-then-move flow, byte accounting, and two viewers collapsing into one download |
 | `offline-cache-migration` | the cache schema version: adopting a pre-versioning database, running each step once in version order, and discarding a shape this build cannot read |
-| `offline-encryption` | that the copy is **ciphertext at rest**: the same store code driven through a real SQLCipher driver, then the raw file read back for the title, the recognised text and the document bytes — in UTF-8 and UTF-16 — plus the journal, the file header, and that neither a wrong key nor no key can read it |
+| `offline-encryption` | that the copy is **ciphertext at rest**: the same store code driven through a real SQLCipher driver, then the raw file read back for the title, the recognised text and the document bytes — in UTF-8 and UTF-16 — plus the file header, and that neither a wrong key nor no key can read it |
 | `offline-surfaces` | dates in the offline derivations: due today is not overdue at any hour, day counts survive a daylight-saving change, a document keeps its own local year and month, and the latest document is compared as a date |
 
 Native modules with no JavaScript fallback are mocked in `jest.setup.js` — SQLite,

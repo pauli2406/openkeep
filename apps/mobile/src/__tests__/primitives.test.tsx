@@ -1,6 +1,6 @@
 import { palettes } from "@openkeep/tokens";
 import { fireEvent } from "@testing-library/react-native";
-import { ScrollView, Text } from "react-native";
+import { Text } from "react-native";
 import { Button, EmptyState, Notice, Pill, Row, Screen, SectionHeader } from "../components/ui";
 import { fonts } from "../typography";
 import { DENSITY_SCALE, type Density, type ThemeName } from "../theme";
@@ -119,7 +119,6 @@ describe("Screen", () => {
     for (let node = view.getByText("Delete").parent; node; node = node.parent) {
       ancestors.push(node.type);
     }
-    expect(ancestors).not.toContain(ScrollView);
     expect(ancestors.some((type) => String(type).includes("ScrollView"))).toBe(false);
   });
 
@@ -145,7 +144,8 @@ describe("state components", () => {
     const view = await renderThemed(
       <EmptyState title="Nothing here" body="Import a document" action="Show all" onAction={onAction} />,
     );
-    expect(view.getByText("Show all")).toBeTruthy();
+    await fireEvent.press(view.getByText("Show all"));
+    expect(onAction).toHaveBeenCalledTimes(1);
   });
 
   it("renders a section header with its count", async () => {

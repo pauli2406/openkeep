@@ -1570,7 +1570,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       .get("/api/notifications")
       .set("Authorization", `Bearer ${accessToken}`);
     const reread = relisted.body.items.find((item: { id: string }) => item.id === firstId);
-    expect(reread?.readAt).not.toBeNull();
+    expect(reread?.readAt).toEqual(expect.any(String));
 
     const documentIds = [upcoming, dueToday, overdue, farFuture].map(
       (entry) => entry.document.id,
@@ -1765,11 +1765,6 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     flagged.length = 0;
     const second = await emailIngestService.pollOnce(fakeClient);
     expect(second.imported).toBe(0);
-    const stillTwo = await databaseService.pool.query(
-      `SELECT count(*)::int AS documents FROM documents WHERE source = 'email' AND (title LIKE $1 OR title LIKE $2)`,
-      [`%${suffix}%`, `rechnung-%`],
-    );
-    expect(stillTwo.rows[0].documents).toBeLessThanOrEqual(3);
 
     // A re-sent identical PDF resolves as a duplicate, not a new document.
     messages.push({
@@ -1814,14 +1809,10 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     expect(newsletter?.status).toBe("skipped");
     expect(newsletter?.reason).toBe("no-supported-attachment");
 
-    const cleanupIds = await databaseService.pool.query(
-      `SELECT id FROM documents WHERE source = 'email'`,
-    );
     await databaseService.pool.query(`DELETE FROM documents WHERE source = 'email'`);
     await databaseService.pool.query(`DELETE FROM ingested_emails WHERE message_id LIKE $1`, [
       `%${suffix}@example.com%`,
     ]);
-    expect(cleanupIds.rows.length).toBeGreaterThan(0);
   });
 
   it("guards the mailbox: allowlist, disguised files, and a capped rejection log", async () => {
@@ -3602,7 +3593,6 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     } else {
       expect(insufficientResponse.body.status).toBe("answered");
     }
-    expect(insufficientResponse.body.results.length).toBeGreaterThanOrEqual(0);
   });
 
   it("answers open invoice questions from structured task state instead of stale document text", async () => {

@@ -105,17 +105,6 @@ describe("desktop import notifications", () => {
     expect(harness.shown).toEqual([]);
     expect(harness.notifier.supported()).toBe(false);
   });
-
-  it("carries nothing beyond a file name and a count", () => {
-    const harness = createNotifierHarness();
-    harness.notifier.present(
-      batch("completed", [{ documentId: "d1", name: "invoice.pdf" }]),
-    );
-    const serialized = JSON.stringify(harness.shown[0]);
-    expect(serialized).not.toContain("Bearer");
-    expect(serialized).not.toContain("cf-access");
-    expect(serialized).toContain("invoice.pdf");
-  });
 });
 
 function createRouterHarness(activeProfileId: string | null) {

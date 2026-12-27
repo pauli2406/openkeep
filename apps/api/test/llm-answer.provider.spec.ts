@@ -34,14 +34,11 @@ const makeResult = (
 const makeLlmService = (overrides: Partial<Record<string, unknown>> = {}) =>
   ({
     isConfigured: vi.fn().mockReturnValue(true),
-    getProviderInfo: vi.fn().mockReturnValue({ provider: "mistral" }),
-    complete: vi.fn().mockResolvedValue("The contract ends in December."),
     completeWithFallback: vi.fn().mockResolvedValue({
       text: "The contract ends in December.",
       provider: "mistral",
       model: "mistral-small-latest",
     }),
-    stream: vi.fn(),
     streamWithFallback: vi.fn(),
     ...overrides,
   }) as never;
@@ -122,14 +119,11 @@ describe("LlmAnswerProvider", () => {
   });
 
   it("reports insufficient evidence when the stream completes without any token", async () => {
-    // Fresh generator per call; mocked for both stream entry points so the test
-    // holds on layers where the provider uses streamWithFallback.
     const makeEmptyStream = async function* () {
       yield { text: "", done: true };
     };
     const provider = new LlmAnswerProvider(
       makeLlmService({
-        stream: vi.fn(makeEmptyStream),
         streamWithFallback: vi.fn(makeEmptyStream),
       }),
       extractiveStub,

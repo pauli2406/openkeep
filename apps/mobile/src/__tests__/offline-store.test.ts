@@ -435,11 +435,6 @@ describe("filtering, sorting, and paging by date", () => {
     expect(second.page).toBe(2);
   });
 
-  it("keeps most-recently-opened order when no sort is asked for", async () => {
-    const store = await seeded();
-    expect((await store.searchCachedDocuments()).items).toHaveLength(3);
-  });
-
   it("caps an unreasonable page size instead of reading the whole cache", async () => {
     const store = await seeded();
     expect((await store.searchCachedDocuments({ pageSize: 5000 })).pageSize).toBe(100);

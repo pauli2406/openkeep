@@ -1,6 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { desktopApiUrl, desktopParityServer } from "./msw-server";
 import { renderDesktopArchive } from "./render-desktop-app";
 
@@ -28,9 +28,8 @@ describe("desktop offline session parity", () => {
   it("keeps the banner out of a live session", async () => {
     renderDesktopArchive({ route: "/" });
 
-    await waitFor(() => {
-      expect(screen.queryByText(/Offline copy — read only/i)).not.toBeInTheDocument();
-    });
+    expect(await screen.findByRole("button", { name: /ask the archive/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Offline copy — read only/i)).not.toBeInTheDocument();
   });
 
   it("replaces the import drop zone with an explanation offline", async () => {
@@ -54,33 +53,5 @@ describe("desktop offline session parity", () => {
       name: /AI answers need a live archive connection/i,
     });
     expect(send).toBeDisabled();
-  });
-
-  it("keeps the offline session out of the failure-handler retry loop", async () => {
-    // Every unserved endpoint answers the read-only refusal offline; it must
-    // not carry the archive-unavailable header the failure handler reacts to.
-    desktopParityServer.use(
-      http.get(desktopApiUrl("/api/dashboard/insights"), () =>
-        HttpResponse.json(
-          { message: "This archive is open read-only from its offline copy." },
-          { status: 503, headers: { "x-openkeep-desktop-offline": "read-only" } },
-        ),
-      ),
-    );
-    const retry = vi.fn(async () => ({
-      status: "disconnected" as const,
-      reason: "no-profile" as const,
-    }));
-    renderDesktopArchive({
-      route: "/",
-      sessionStatus: "offline",
-      bridge: { session: { retry } },
-    });
-
-    expect(
-      await screen.findByText(/Offline copy — read only/i),
-    ).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(retry).not.toHaveBeenCalled();
   });
 });

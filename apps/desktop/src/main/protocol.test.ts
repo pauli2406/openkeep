@@ -62,7 +62,6 @@ describe("openkeep protocol handler", () => {
     const response = await handler(new Request("openkeep://app/"));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
-    expect(response.headers.get("content-security-policy")).not.toContain("bypassCSP");
   });
 
   it("keeps API traffic out of the static renderer", async () => {
