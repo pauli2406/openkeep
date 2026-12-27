@@ -31,8 +31,9 @@ the snapshot from the active archive directly to the selected file. In the web a
 the snapshot remains available in the JSON editor for copying or importing.
 
 An export reads the whole archive at one point in time. It fails with `409` and names the
-documents if an original file is missing in object storage, because the snapshot would be
-incomplete. Upload the same file again or delete the document, then export again. A missing
+documents if an original file is missing or damaged in object storage, because the snapshot
+could not be imported. Uploading the same file again restores a missing original. If the
+original is damaged, delete the document. Then export again. A missing
 searchable PDF does not stop the export: the document is exported without one, and
 reprocessing creates it again.
 
@@ -68,10 +69,14 @@ for snapshots of the same archive. To move an archive to another instance, use `
 new instance: every instance seeds its own document types, so merging into another instance
 is refused by the database and changes nothing.
 
-While an import runs, uploads and deletions are answered with `503`, and a watch-folder scan
-moves the files it could not upload to `failed/`. An import that fails changes neither the
+While an import runs, uploads and deletions are answered with `503`. A watch-folder scan leaves
+its files in place and reports them with the reason `will_be_retried`; the next scan after the
+import picks them up. An import that fails changes neither the
 database nor the files of existing documents. It may leave original files in object storage
 that no document uses.
+
+Every original in a snapshot has to match its checksum. Otherwise the import is refused with
+`400` before it changes anything.
 
 The response lists `warnings` whenever the snapshot could not provide something. The web and
 mobile settings show them with the import result.

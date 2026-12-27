@@ -12,6 +12,12 @@ import type { DatabaseTransaction } from "./database.service";
  */
 const ARCHIVE_LOCK_KEY = sql`hashtextextended('openkeep.archive', 0)`;
 
+export class ArchiveImportRunningException extends ServiceUnavailableException {
+  constructor() {
+    super("An archive import is running. Try again when it has finished.");
+  }
+}
+
 /** Waits for running uploads and deletions, then keeps new ones out. */
 export async function lockArchiveForImport(tx: DatabaseTransaction): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${ARCHIVE_LOCK_KEY})`);
@@ -26,8 +32,6 @@ export async function shareArchive(tx: DatabaseTransaction): Promise<void> {
     sql`SELECT pg_try_advisory_xact_lock_shared(${ARCHIVE_LOCK_KEY}) AS shared`,
   );
   if (!rows[0]?.shared) {
-    throw new ServiceUnavailableException(
-      "An archive import is running. Try again when it has finished.",
-    );
+    throw new ArchiveImportRunningException();
   }
 }

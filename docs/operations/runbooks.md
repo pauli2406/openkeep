@@ -120,7 +120,8 @@ Common causes:
 
 Look for:
 
-- item-level reasons in the watch-folder scan result
+- item-level reasons in the watch-folder scan result. `will_be_retried` means that an archive
+  import was running: the file is still in the watch folder, so scan again after the import
 - audit event `archive.watch_folder_scanned`
 
 ## Repair a Document Whose Original File Is Missing

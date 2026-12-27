@@ -29,6 +29,7 @@ import {
   users,
 } from "@openkeep/db";
 import { createApp } from "../src/bootstrap";
+import { lockArchiveForImport } from "../src/common/db/archive-lock";
 import { DatabaseService } from "../src/common/db/database.service";
 import { ObjectStorageService } from "../src/common/storage/storage.service";
 import { DocumentsService } from "../src/documents/documents.service";
@@ -2902,7 +2903,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     expect(secondScan.body.items[0]?.failureCode).toBeNull();
     expect(secondScan.body.history.length).toBeGreaterThan(0);
 
-    await storeMissingOriginals();
+    await storeMatchingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
@@ -3224,7 +3225,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
           files: [
             {
               id: targetFile.id,
-              checksum: "c".repeat(64),
+              checksum: createHash("sha256").update("target-file-replaced").digest("hex"),
               storageKey: targetFileKey,
               originalFilename: "merge-target-updated.pdf",
               mimeType: "application/pdf",
@@ -3861,7 +3862,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
   });
 
   it("rejects malformed archive snapshots before replacing stored data", async () => {
-    await storeMissingOriginals();
+    await storeMatchingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
@@ -3915,11 +3916,18 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     return { started, release, restore: () => spy.mockRestore() };
   };
 
-  /** Many fixtures above record a file without storing one, which an export refuses. */
-  const storeMissingOriginals = async () => {
-    for (const { storageKey } of await databaseService.db.select().from(documentFiles)) {
-      if (!(await storageService.objectExists(storageKey))) {
-        await storageService.uploadBuffer(storageKey, Buffer.from("fixture"), "application/pdf");
+  /** Many fixtures above record a file without its bytes, which an export refuses. */
+  const storeMatchingOriginals = async () => {
+    const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+    for (const file of await databaseService.db.select().from(documentFiles)) {
+      const stored = await storageService.downloadToBuffer(file.storageKey);
+      if (!stored || sha256(stored) !== file.checksum) {
+        const bytes = Buffer.from(file.storageKey);
+        await storageService.uploadBuffer(file.storageKey, bytes, file.mimeType);
+        await databaseService.db
+          .update(documentFiles)
+          .set({ checksum: sha256(bytes) })
+          .where(eq(documentFiles.id, file.id));
       }
     }
   };
@@ -4147,7 +4155,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     };
 
     const seedDocument = async (title: string, correspondentId: string | null = null) => {
-      const checksum = createHash("sha256").update(randomUUID()).digest("hex");
+      const checksum = createHash("sha256").update(title).digest("hex");
       const storageKey = `documents/${checksum}`;
       await storageService.uploadBuffer(storageKey, Buffer.from(title), "text/plain");
       const [file] = await databaseService.db
@@ -4462,10 +4470,55 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
         spy.mockRestore();
       }
 
+      await storageService.uploadBuffer(file.storageKey, Buffer.from("damaged"), "text/plain");
+      const damaged = await exportArchive();
+      expect(damaged.status).toBe(409);
+      expect(damaged.body.message).toContain(`"Lease" (${lease.id})`);
+
       await storageService.deleteObject(file.storageKey);
       const missing = await exportArchive();
       expect(missing.status).toBe(409);
       expect(missing.body.message).toContain(`"Lease" (${lease.id})`);
+    });
+
+    it("exports the rest when a document is deleted before its original is read", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const doomed = await seedDocument("Doomed");
+      const [doomedFile] = await databaseService.db
+        .select()
+        .from(documentFiles)
+        .where(eq(documentFiles.id, doomed.fileId));
+
+      const download = storageService.downloadToBuffer.bind(storageService);
+      const spy = vi.spyOn(storageService, "downloadToBuffer").mockImplementation(async (key) => {
+        if (key === doomedFile.storageKey) {
+          await documentsService.deleteDocument(doomed.id, { userId: ownerUserId } as never);
+        }
+        return download(key);
+      });
+      try {
+        const snapshot = await exportSnapshot();
+        expect(snapshot.documents.map((row: { id: string }) => row.id)).toEqual([lease.id]);
+        expect(snapshot.files).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("refuses an original that does not match its checksum and stores nothing", async () => {
+      await becomeFreshInstance();
+      await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const snapshot = await exportSnapshot();
+      await storageService.deleteObject(file.storageKey);
+      snapshot.files[0].contentBase64 = Buffer.from("other bytes").toString("base64");
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain(file.storageKey);
+      expect(await storageService.objectExists(file.storageKey)).toBe(false);
+      expect(await databaseService.db.select().from(documents)).toHaveLength(1);
     });
 
     it("imports older files that contain unreadable objects no document needs", async () => {
@@ -4513,13 +4566,15 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       "leaves rows and objects as they were when a %s fails at the end",
       async (mode) => {
         const { snapshot, lease, pdfKey, originalKey } = await prepareFailingImport();
-        const added = createHash("sha256").update(randomUUID()).digest("hex");
+        const addedBytes = Buffer.from(randomUUID());
+        const added = createHash("sha256").update(addedBytes).digest("hex");
         const addedPdfKey = `documents/${randomUUID()}/derived/new.pdf`;
         snapshot.files.push({
           ...snapshot.files[0],
           id: randomUUID(),
           checksum: added,
           storageKey: `documents/${added}`,
+          contentBase64: addedBytes.toString("base64"),
         });
         snapshot.derivedObjects.push({
           storageKey: addedPdfKey,
@@ -4589,26 +4644,111 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect((await deleteLease()).status).toBe(200);
     });
 
-    it("waits for a transaction that locks the tables in another order", async () => {
+    it("leaves watch-folder files in place while an import runs", async () => {
       await becomeFreshInstance();
-      const lease = await seedDocument("Lease");
+      await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
       const snapshot = await exportSnapshot();
-      const worker = await databaseService.pool.connect();
+      await storageService.deleteObject(file.storageKey);
+      const watchedFile = resolve(watchFolderPath, `during-import-${randomUUID()}.txt`);
+      await writeFile(watchedFile, `during-import-${randomUUID()}`);
+      const scan = async () => {
+        const response = await request(app.getHttpServer())
+          .post("/api/archive/watch-folder/scan")
+          .set("Authorization", `Bearer ${accessToken}`)
+          .send({});
+        return response.body.items;
+      };
 
+      const hold = holdNext("uploadBuffer");
       try {
-        await worker.query("BEGIN");
-        await worker.query("UPDATE documents SET title = title WHERE id = $1", [lease.id]);
         const running = importSnapshot("replace", snapshot).then((response) => response);
-        await settle();
-        await worker.query("INSERT INTO document_pages (document_id, page_number) VALUES ($1, 1)", [
-          lease.id,
+        await hold.started;
+        expect(await scan()).toMatchObject([
+          {
+            path: watchedFile,
+            action: "failed",
+            reason: "will_be_retried",
+            failureCode: "archive_import_running",
+            destinationPath: null,
+          },
         ]);
-        await worker.query("COMMIT");
+
+        hold.release();
         expect((await running).status).toBe(201);
       } finally {
-        worker.release(true);
+        hold.release();
+        hold.restore();
       }
+
+      expect(await scan()).toMatchObject([{ path: watchedFile, action: "imported" }]);
     });
+
+    it("removes a replaced searchable PDF only when nothing can refer to it", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const copy = await seedDocument("Copy");
+      const reprocess = async (documentId: string, oldKey: string) => {
+        await storageService.uploadBuffer(oldKey, Buffer.from("old pdf"), "application/pdf");
+        await databaseService.db
+          .update(documents)
+          .set({ searchablePdfStorageKey: oldKey })
+          .where(eq(documents.id, documentId));
+        const spy = vi
+          .spyOn(processingService as any, "persistSearchablePdf")
+          .mockResolvedValue(`documents/${documentId}/derived/${randomUUID()}.pdf`);
+        try {
+          await processingService.processDocument({
+            documentId,
+            force: true,
+            parseProvider: "local-ocr",
+          });
+        } finally {
+          spy.mockRestore();
+        }
+        return storageService.objectExists(oldKey);
+      };
+
+      const sharedKey = `documents/${copy.id}/derived/shared.pdf`;
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: sharedKey })
+        .where(eq(documents.id, copy.id));
+      expect(await reprocess(lease.id, sharedKey)).toBe(true);
+
+      await databaseService.db.transaction(async (runningImport) => {
+        await lockArchiveForImport(runningImport);
+        expect(await reprocess(lease.id, `documents/${lease.id}/derived/1.pdf`)).toBe(true);
+      });
+
+      expect(await reprocess(lease.id, `documents/${lease.id}/derived/2.pdf`)).toBe(false);
+    });
+
+    it.each([
+      ["replace", "documents", "document_pages"],
+      ["replace", "categories", "documents"],
+      ["merge", "documents", "document_files"],
+    ] as const)(
+      "lets a %s wait for a transaction that locks %s before %s",
+      async (mode, first, second) => {
+        await becomeFreshInstance();
+        await seedDocument("Lease");
+        const snapshot = await exportSnapshot();
+        const worker = await databaseService.pool.connect();
+
+        try {
+          await worker.query("BEGIN");
+          await worker.query(`UPDATE ${first} SET id = id`);
+          const running = importSnapshot(mode, snapshot).then((response) => response);
+          await settle();
+          await worker.query(`UPDATE ${second} SET id = id`);
+          await worker.query("COMMIT");
+          expect((await running).status).toBe(201);
+        } finally {
+          worker.release(true);
+        }
+      },
+    );
 
     it("imports a snapshot of realistic size", async () => {
       await becomeFreshInstance();

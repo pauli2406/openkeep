@@ -24,7 +24,7 @@ import {
 } from "@openkeep/db";
 import type { AuthenticatedPrincipal } from "../auth/auth.types";
 import { AppConfigService } from "../common/config/app-config.service";
-import { lockArchiveForImport } from "../common/db/archive-lock";
+import { ArchiveImportRunningException, lockArchiveForImport } from "../common/db/archive-lock";
 import { DatabaseService, type DatabaseTransaction } from "../common/db/database.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
 import { DocumentsService, contentKey } from "../documents/documents.service";
@@ -89,6 +89,8 @@ const INSERT_BATCH_SIZE = 1_000;
 /** Object downloads an export runs at the same time. */
 const DOWNLOAD_BATCH_SIZE = 10;
 
+const sha256 = (buffer: Buffer): string => createHash("sha256").update(buffer).digest("hex");
+
 const inBatches = <T>(rows: T[], size = INSERT_BATCH_SIZE): T[][] =>
   Array.from({ length: Math.ceil(rows.length / size) }, (_, index) =>
     rows.slice(index * size, (index + 1) * size),
@@ -134,19 +136,16 @@ export class ArchiveService {
   ) {}
 
   async exportSnapshot(): Promise<ArchiveSnapshot> {
-    const rows = await this.readArchiveRows();
-    const usedFileIds = new Set(rows.documents.map((document) => document.fileId));
-    // A record no document uses is what a failed upload left behind.
-    const fileRows = rows.files.filter((file) => usedFileIds.has(file.id));
-
-    const originals = await this.downloadObjects(fileRows.map((file) => file.storageKey));
-    this.assertOriginalsExist(fileRows, rows.documents, originals);
+    const { rows, fileRows, originals } = await this.readArchiveWithOriginals();
 
     // A searchable PDF is derived. One that is gone is exported as "none", and
     // reprocessing the document creates it again.
-    const searchablePdfs = await this.downloadObjects([
-      ...new Set(rows.documents.flatMap((document) => document.searchablePdfStorageKey ?? [])),
-    ]);
+    const searchablePdfKeys = new Set(
+      rows.documents.flatMap((document) => document.searchablePdfStorageKey ?? []),
+    );
+    const searchablePdfs = await this.downloadObjects(
+      [...searchablePdfKeys].map((storageKey) => ({ storageKey })),
+    );
     const derivedObjects = [...searchablePdfs].map(([storageKey, contentBase64]) => ({
       storageKey,
       contentBase64,
@@ -251,12 +250,13 @@ export class ArchiveService {
       this.parseSnapshot(snapshotInput),
     );
     this.assertSnapshotConsistency(snapshot);
+    const uploads = this.buildSnapshotUploadPlans(snapshot);
 
     const warnings = await this.databaseService.db.transaction(async (tx) => {
       await lockArchiveForImport(tx);
       const replaced: ReplacedObject[] = [];
       try {
-        await this.storeSnapshotObjects(snapshot, replaced);
+        await this.storeSnapshotObjects(uploads, replaced);
         return await this.importRows(tx, snapshot, principal, mode);
       } catch (error) {
         await this.restoreReplacedObjects(replaced);
@@ -290,6 +290,7 @@ export class ArchiveService {
     principal: AuthenticatedPrincipal,
     mode: "replace" | "merge",
   ): Promise<string[]> {
+    await this.lockArchiveTables(tx, mode);
     const localAssignments =
       mode === "replace"
         ? await this.clearArchive(tx, snapshot)
@@ -379,15 +380,43 @@ export class ArchiveService {
     );
   }
 
-  /** Base64 contents by storage key, without the keys that do not exist. */
-  private async downloadObjects(storageKeys: string[]): Promise<Map<string, string>> {
+  /** Reads again while the only originals missing are those of documents deleted since. */
+  private async readArchiveWithOriginals() {
+    const originals = new Map<string, string>();
+    for (;;) {
+      const rows = await this.readArchiveRows();
+      const usedFileIds = new Set(rows.documents.map((document) => document.fileId));
+      // A record no document uses is what a failed upload left behind.
+      const fileRows = rows.files.filter((file) => usedFileIds.has(file.id));
+
+      const downloads = await this.downloadObjects(
+        fileRows.filter((file) => !originals.has(file.storageKey)),
+      );
+      downloads.forEach((content, key) => originals.set(key, content));
+
+      const missingFileIds = new Set(
+        fileRows.filter((file) => !originals.has(file.storageKey)).map((file) => file.id),
+      );
+      if (missingFileIds.size === 0) {
+        return { rows, fileRows, originals };
+      }
+      await this.assertDocumentsDeleted(
+        rows.documents.filter((document) => missingFileIds.has(document.fileId)),
+      );
+    }
+  }
+
+  /** Base64 contents by storage key, without objects that are missing or damaged. */
+  private async downloadObjects(
+    objects: Array<{ storageKey: string; checksum?: string }>,
+  ): Promise<Map<string, string>> {
     const contents = new Map<string, string>();
-    for (const keys of inBatches(storageKeys, DOWNLOAD_BATCH_SIZE)) {
+    for (const batch of inBatches(objects, DOWNLOAD_BATCH_SIZE)) {
       await Promise.all(
-        keys.map(async (key) => {
-          const buffer = await this.storageService.downloadToBuffer(key);
-          if (buffer) {
-            contents.set(key, buffer.toString("base64"));
+        batch.map(async ({ storageKey, checksum }) => {
+          const buffer = await this.storageService.downloadToBuffer(storageKey);
+          if (buffer && (!checksum || sha256(buffer) === checksum)) {
+            contents.set(storageKey, buffer.toString("base64"));
           }
         }),
       );
@@ -396,15 +425,12 @@ export class ArchiveService {
   }
 
   /** A snapshot without these bytes could not be imported again. */
-  private assertOriginalsExist(
-    files: Array<{ id: string; storageKey: string }>,
-    documentRows: Array<{ id: string; title: string; fileId: string }>,
-    originals: Map<string, string>,
-  ): void {
-    const missingFileIds = new Set(
-      files.filter((file) => !originals.has(file.storageKey)).map((file) => file.id),
-    );
-    const affected = documentRows.filter((document) => missingFileIds.has(document.fileId));
+  private async assertDocumentsDeleted(
+    withoutOriginal: Array<{ id: string; title: string }>,
+  ): Promise<void> {
+    const existing = await this.databaseService.db.select({ id: documents.id }).from(documents);
+    const existingIds = new Set(existing.map((document) => document.id));
+    const affected = withoutOriginal.filter((document) => existingIds.has(document.id));
     if (affected.length === 0) {
       return;
     }
@@ -412,9 +438,9 @@ export class ArchiveService {
     const named = affected.slice(0, 10).map((document) => `"${document.title}" (${document.id})`);
     const more = affected.length > named.length ? ` and ${affected.length - named.length} more` : "";
     throw new ConflictException(
-      `The archive was not exported, because the original file is missing in object storage for: ` +
-        `${named.join(", ")}${more}. Upload the same file again or delete the document, ` +
-        "then export again.",
+      "The archive was not exported, because the original file is missing or damaged in object " +
+        `storage for: ${named.join(", ")}${more}. Uploading the same file again restores a ` +
+        "missing one. If it is damaged, delete the document. Then export again.",
     );
   }
 
@@ -624,6 +650,21 @@ export class ArchiveService {
         });
         items.push(finalized);
       } catch (error) {
+        if (error instanceof ArchiveImportRunningException) {
+          items.push({
+            path: filePath,
+            action: "failed",
+            destinationPath: null,
+            documentId: null,
+            reason: "will_be_retried",
+            mimeType,
+            failureCode: "archive_import_running",
+            detail:
+              "An archive import is running. The file stays in the watch folder for the next scan.",
+          });
+          continue;
+        }
+
         items.push(
           await this.finalizeWatchFolderItem({
             configuredPath,
@@ -875,7 +916,6 @@ export class ArchiveService {
     tx: DatabaseTransaction,
     snapshot: ImportableArchiveSnapshot,
   ): Promise<Map<string, CategoryAssignment>> {
-    await this.lockArchiveTables(tx);
     const assignments = await tx
       .select({
         id: correspondents.id,
@@ -897,12 +937,19 @@ export class ArchiveService {
    * Takes all table locks or none. The worker and other requests lock the same
    * tables in different orders, so holding some while waiting for the rest
    * would deadlock. Rolling back to the savepoint releases a partial set.
+   * Everything stays readable during a merge; TRUNCATE needs the tables alone.
    */
-  private async lockArchiveTables(tx: DatabaseTransaction): Promise<void> {
+  private async lockArchiveTables(
+    tx: DatabaseTransaction,
+    mode: "replace" | "merge",
+  ): Promise<void> {
+    const lockMode = sql.raw(mode === "replace" ? "ACCESS EXCLUSIVE" : "EXCLUSIVE");
     for (let attempt = 1; ; attempt += 1) {
       try {
         await tx.transaction((savepoint) =>
-          savepoint.execute(sql`LOCK TABLE ${ARCHIVE_TABLES} IN ACCESS EXCLUSIVE MODE NOWAIT`),
+          savepoint.execute(
+            sql`LOCK TABLE ${ARCHIVE_TABLES}, categories IN ${lockMode} MODE NOWAIT`,
+          ),
         );
         return;
       } catch (error) {
@@ -1096,14 +1143,23 @@ export class ArchiveService {
     }
   }
 
+  /** Wrong bytes must not get in: a stored original is never written again. */
   private buildSnapshotUploadPlans(snapshot: ImportableArchiveSnapshot): SnapshotUploadPlan[] {
     return [
-      ...snapshot.files.map((file) => ({
-        key: file.storageKey,
-        buffer: Buffer.from(file.contentBase64!, "base64"),
-        contentType: file.mimeType,
-        contentAddressed: file.storageKey === contentKey(file.checksum),
-      })),
+      ...snapshot.files.map((file) => {
+        const buffer = Buffer.from(file.contentBase64!, "base64");
+        if (sha256(buffer) !== file.checksum) {
+          throw new BadRequestException(
+            `Snapshot file payload does not match its checksum for ${file.storageKey}`,
+          );
+        }
+        return {
+          key: file.storageKey,
+          buffer,
+          contentType: file.mimeType,
+          contentAddressed: file.storageKey === contentKey(file.checksum),
+        };
+      }),
       ...snapshot.derivedObjects.map((object) => ({
         key: object.storageKey,
         buffer: Buffer.from(object.contentBase64!, "base64"),
@@ -1119,12 +1175,10 @@ export class ArchiveService {
    * already belong to a document here, and one too many does no harm.
    */
   private async storeSnapshotObjects(
-    snapshot: ImportableArchiveSnapshot,
+    uploads: SnapshotUploadPlan[],
     replaced: ReplacedObject[],
   ): Promise<void> {
-    for (const { key, buffer, contentType, contentAddressed } of this.buildSnapshotUploadPlans(
-      snapshot,
-    )) {
+    for (const { key, buffer, contentType, contentAddressed } of uploads) {
       if (contentAddressed) {
         if (!(await this.storageService.objectExists(key))) {
           await this.storageService.uploadBuffer(key, buffer, contentType);

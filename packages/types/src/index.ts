@@ -1709,7 +1709,12 @@ export const WatchFolderScanItemSchema = z.object({
   reason: z.string().min(1),
   mimeType: z.string().min(1).nullable(),
   failureCode: z
-    .enum(["mime_type_missing", "mime_type_not_allowed", "upload_failed"])
+    .enum([
+      "mime_type_missing",
+      "mime_type_not_allowed",
+      "upload_failed",
+      "archive_import_running",
+    ])
     .nullable(),
   detail: z.string().nullable(),
 });
