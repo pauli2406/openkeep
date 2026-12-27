@@ -140,7 +140,7 @@ describe("desktop watch folder state", () => {
     expect(restored.knowsChecksum("home", "sha-1")).toBe(true);
   });
 
-  it("bounds history per folder and drops the oldest checkpoints", async () => {
+  it("bounds history per folder", async () => {
     const { fileSystem } = memoryFileSystem();
     const store = createStore(fileSystem);
     await store.load();
@@ -160,6 +160,26 @@ describe("desktop watch folder state", () => {
     expect(folder.counts.imported).toBe(60);
     expect(folder.history).toHaveLength(40);
     expect(folder.history[0]!.name).toBe("scan-59.pdf");
+  });
+
+  it("drops the paths of a removed folder but still recognizes its documents", async () => {
+    const { fileSystem } = memoryFileSystem();
+    const store = createStore(fileSystem);
+    await store.load();
+    const scans = await store.add("home", "/Users/keeper/Scans");
+    await store.add("home", "/Users/keeper/Scans/Old");
+    for (const [filePath, checksum] of [
+      ["/Users/keeper/Scans/invoice.pdf", "sha-1"],
+      ["/Users/keeper/Scans/Old/letter.pdf", "sha-2"],
+    ] as const) {
+      await store.recordImported("home", filePath, { size: 1, mtimeMs: 2, checksum }, 10);
+    }
+
+    await store.remove("home", scans.folder.id);
+
+    expect(store.fingerprintFor("home", "/Users/keeper/Scans/invoice.pdf")).toBeUndefined();
+    expect(store.fingerprintFor("home", "/Users/keeper/Scans/Old/letter.pdf")).toBeDefined();
+    expect(store.knowsChecksum("home", "sha-1")).toBe(true);
   });
 
   it("forgets everything about a removed profile", async () => {

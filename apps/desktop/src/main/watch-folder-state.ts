@@ -29,15 +29,20 @@ export type StoredWatchFolder = {
 
 type StoredProfile = {
   folders: StoredWatchFolder[];
-  /** Canonical file path → the fingerprint already imported from it. */
+  /**
+   * Canonical file path → the fingerprint already imported from it. Holds only
+   * files that are still in a watched folder.
+   */
   fingerprints: Record<string, WatchFolderFingerprint & { at: number }>;
-  /** Content checksum → when it was imported. Survives a rename or a move. */
+  /**
+   * Content checksum → when it was imported. Never expires: the archive creates
+   * a second document for repeated bytes, so forgetting one here imports the
+   * file again whenever it reappears under another name.
+   */
   checksums: Record<string, number>;
 };
 
 const MAX_HISTORY_PER_FOLDER = 40;
-const MAX_FINGERPRINTS_PER_PROFILE = 1_000;
-const MAX_CHECKSUMS_PER_PROFILE = 1_000;
 
 const COUNTED_OUTCOMES = {
   imported: "imported",
@@ -171,22 +176,11 @@ function parseState(serialized: string): Record<string, StoredProfile> {
   }
 }
 
-/** Keeps the newest `limit` entries of an at-stamped map. */
-function trimByAge<Value extends number | { at: number }>(
-  entries: Record<string, Value>,
-  limit: number,
-) {
-  const keys = Object.keys(entries);
-  if (keys.length <= limit) return entries;
-  const ageOf = (key: string) => {
-    const value = entries[key]!;
-    return typeof value === "number" ? value : value.at;
-  };
-  const kept = keys.sort((left, right) => ageOf(right) - ageOf(left)).slice(0, limit);
-  return Object.fromEntries(kept.map((key) => [key, entries[key]!])) as Record<
-    string,
-    Value
-  >;
+function fingerprintPathsIn(profile: StoredProfile, folderPath: string) {
+  const directory = path.resolve(folderPath);
+  return Object.keys(profile.fingerprints).filter(
+    (filePath) => path.dirname(filePath) === directory,
+  );
 }
 
 /**
@@ -210,16 +204,24 @@ export function createDesktopWatchFolderStore({
   let profiles: Record<string, StoredProfile> = {};
   let loaded = false;
   let writes = Promise.resolve();
+  let queuedWrite: Promise<void> | null = null;
 
   function profileState(profileId: string): StoredProfile {
     return profiles[profileId] ?? emptyProfile();
   }
 
+  /**
+   * Applies a change and resolves once it is on disk. Changes made before the
+   * queued write starts share it, because every write serializes the whole file.
+   */
   function update(mutate: (profiles: Record<string, StoredProfile>) => void) {
-    const run = writes.then(async () => {
-      mutate(profiles);
-      await file.write({ version: 1, profiles });
+    mutate(profiles);
+    if (queuedWrite) return queuedWrite;
+    const run = writes.then(() => {
+      queuedWrite = null;
+      return file.write({ version: 1, profiles });
     });
+    queuedWrite = run;
     // The stored chain must always settle: one transient write failure must
     // not disable folder changes and import checkpoints until restart. The
     // caller still sees its own failure via `run`.
@@ -281,10 +283,18 @@ export function createDesktopWatchFolderStore({
       });
     },
 
+    /**
+     * Stops watching a folder and drops its path index. The checksums stay, so
+     * adding the folder again recognizes its documents.
+     */
     remove(profileId: string, folderId: string) {
       return update((next) => {
         const profile = next[profileId];
-        if (!profile) return;
+        const removed = profile?.folders.find((folder) => folder.id === folderId);
+        if (!profile || !removed) return;
+        for (const filePath of fingerprintPathsIn(profile, removed.path)) {
+          delete profile.fingerprints[filePath];
+        }
         profile.folders = profile.folders.filter(
           (folder) => folder.id !== folderId,
         );
@@ -306,6 +316,21 @@ export function createDesktopWatchFolderStore({
       return checksum in profileState(profileId).checksums;
     },
 
+    /** Drops the path index of files that are no longer in a listed folder. */
+    async forgetMissingFiles(
+      profileId: string,
+      folderPath: string,
+      presentNames: ReadonlySet<string>,
+    ) {
+      const missing = fingerprintPathsIn(profileState(profileId), folderPath).filter(
+        (filePath) => !presentNames.has(path.basename(filePath)),
+      );
+      if (missing.length === 0) return;
+      await update((next) => {
+        for (const filePath of missing) delete next[profileId]!.fingerprints[filePath];
+      });
+    },
+
     /**
      * Checkpoints a file whose content is now in the archive. Both indexes are
      * written: the path index keeps later polls from re-reading it at all, and
@@ -319,14 +344,8 @@ export function createDesktopWatchFolderStore({
     ) {
       return update((next) => {
         const profile = next[profileId] ?? emptyProfile();
-        profile.fingerprints = trimByAge(
-          { ...profile.fingerprints, [filePath]: { ...fingerprint, at } },
-          MAX_FINGERPRINTS_PER_PROFILE,
-        );
-        profile.checksums = trimByAge(
-          { ...profile.checksums, [fingerprint.checksum]: at },
-          MAX_CHECKSUMS_PER_PROFILE,
-        );
+        profile.fingerprints[filePath] = { ...fingerprint, at };
+        profile.checksums[fingerprint.checksum] = at;
         next[profileId] = profile;
       });
     },
