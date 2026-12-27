@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { resolve } from "path";
@@ -3895,5 +3895,181 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
 
     expect(documentsResponse.status).toBe(200);
     expect(documentsResponse.body.total).toBeGreaterThan(0);
+  });
+
+  describe("stored binaries of uploads", () => {
+    const checksumOf = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
+    const upload = (buffer: Buffer, filename = "upload.txt") =>
+      request(app.getHttpServer())
+        .post("/api/documents")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .attach("file", buffer, { filename, contentType: "text/plain" });
+    const storedBytes = (checksum: string) =>
+      storageService.downloadToBuffer(`documents/${checksum}`).catch(() => null);
+    const documentsWithChecksum = async (checksum: string) =>
+      (
+        await databaseService.pool.query<{ id: string }>(
+          `SELECT d.id FROM documents d
+           INNER JOIN document_files f ON f.id = d.file_id
+           WHERE f.checksum = $1`,
+          [checksum],
+        )
+      ).rows;
+    const settle = () => new Promise((done) => setTimeout(done, 500));
+
+    /** Holds the next call of a storage method until released. */
+    const holdNext = (method: "uploadBuffer" | "deleteObject", outcome?: Error) => {
+      let release!: () => void;
+      let reached!: () => void;
+      const released = new Promise<void>((done) => (release = done));
+      const started = new Promise<void>((done) => (reached = done));
+      const original = storageService[method].bind(storageService) as (
+        ...args: unknown[]
+      ) => Promise<never>;
+      const spy = vi
+        .spyOn(storageService, method)
+        .mockImplementationOnce(async (...args: unknown[]) => {
+          reached();
+          await released;
+          if (outcome) {
+            throw outcome;
+          }
+          return original(...args);
+        });
+      return { started, release, restore: () => spy.mockRestore() };
+    };
+
+    it("leaves no file record behind when storing fails, so a retry stores the bytes", async () => {
+      const buffer = Buffer.from(`storage-outage-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const spy = vi
+        .spyOn(storageService, "uploadBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+
+      try {
+        expect((await upload(buffer)).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const files = await databaseService.db
+        .select()
+        .from(documentFiles)
+        .where(eq(documentFiles.checksum, checksum));
+      expect(files).toEqual([]);
+
+      expect((await upload(buffer)).status).toBe(201);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("repairs a file record whose object is missing when the same bytes arrive again", async () => {
+      const buffer = Buffer.from(`broken-record-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      await databaseService.db.insert(documentFiles).values({
+        checksum,
+        storageKey: `documents/${checksum}`,
+        originalFilename: "broken.txt",
+        mimeType: "text/plain",
+        sizeBytes: buffer.length,
+      });
+
+      expect((await upload(buffer)).status).toBe(201);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("imports a watch-folder file whose earlier upload never reached storage", async () => {
+      const buffer = Buffer.from(`watch-broken-record-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      await databaseService.db.insert(documentFiles).values({
+        checksum,
+        storageKey: `documents/${checksum}`,
+        originalFilename: "watch-retry.txt",
+        mimeType: "text/plain",
+        sizeBytes: buffer.length,
+      });
+      await writeFile(resolve(watchFolderPath, `watch-retry-${randomUUID()}.txt`), buffer);
+
+      const scan = await request(app.getHttpServer())
+        .post("/api/archive/watch-folder/scan")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({});
+
+      expect(scan.body.items.map((item: { action: string }) => item.action)).toEqual(["imported"]);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("creates no document for concurrent identical bytes before they are stored", async () => {
+      const buffer = Buffer.from(`slow-store-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const hold = holdNext("uploadBuffer");
+
+      try {
+        const first = upload(buffer, "first.txt").then((response) => response);
+        await hold.started;
+        const second = upload(buffer, "second.txt").then((response) => response);
+        await settle();
+        expect(await documentsWithChecksum(checksum)).toEqual([]);
+
+        hold.release();
+        expect((await first).status).toBe(201);
+        expect((await second).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(2);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("stores the bytes for the waiting upload when the first one fails", async () => {
+      const buffer = Buffer.from(`first-fails-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const hold = holdNext("uploadBuffer", new Error("simulated storage outage"));
+
+      try {
+        const first = upload(buffer, "first.txt").then((response) => response);
+        await hold.started;
+        const second = upload(buffer, "second.txt").then((response) => response);
+        await settle();
+
+        hold.release();
+        expect((await first).status).toBe(500);
+        expect((await second).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("keeps the bytes of a re-upload that overlaps the deletion of the last document", async () => {
+      const buffer = Buffer.from(`delete-race-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const original = await upload(buffer);
+      const hold = holdNext("deleteObject");
+
+      try {
+        const deletion = request(app.getHttpServer())
+          .delete(`/api/documents/${original.body.id}`)
+          .set("Authorization", `Bearer ${accessToken}`)
+          .then((response) => response);
+        await hold.started;
+        const reupload = upload(buffer).then((response) => response);
+        await settle();
+
+        hold.release();
+        expect((await deletion).status).toBe(200);
+        expect((await reupload).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
   });
 });

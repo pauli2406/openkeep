@@ -79,6 +79,8 @@ import {
 } from "../processing/relevance.constants";
 import { rankHybridResults } from "../search/semantic-ranking.util";
 
+type DatabaseTransaction = Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0];
+
 interface UploadDocumentInput {
   principal: AuthenticatedPrincipal;
   buffer: Buffer;
@@ -182,66 +184,47 @@ export class DocumentsService {
     const title = input.metadata?.title?.trim() || input.filename;
     const source = input.metadata?.source ?? "upload";
 
-    // Atomic checksum dedup: concurrent uploads of identical content (the web
-    // client uploads several files at once) would otherwise race between the
-    // lookup and the unique insert — one request hitting the constraint, or one
-    // enqueueing processing before the other stored the object.
-    const existingFile = await this.findFileByChecksum(checksum);
-    let insertedFile = existingFile;
-    if (!insertedFile) {
-      const [inserted] = await this.databaseService.db
-        .insert(documentFiles)
-        .values({
-          checksum,
-          storageKey: `documents/${checksum}`,
-          originalFilename: input.filename,
-          mimeType,
-          sizeBytes: input.buffer.length,
+    // One transaction under the checksum lock: the file record becomes visible
+    // only once its bytes are stored, identical uploads wait for each other,
+    // and a storage failure leaves no record behind. An object without a record
+    // (rollback after storing) is harmless; the next upload overwrites it.
+    const { document, duplicateOf } = await this.databaseService.db.transaction(async (tx) => {
+      await this.lockFileChecksum(tx, checksum);
+      const fileRecord = await this.ensureStoredFile(tx, {
+        checksum,
+        buffer: input.buffer,
+        filename: input.filename,
+        mimeType,
+      });
+
+      // Any document already pointing at this file record means the same bytes
+      // are in the archive. We still create a new document — that is deliberate,
+      // a file can legitimately be filed twice — but the caller has no other way
+      // to know, so the response says so (#92).
+      const [existingDocument] = await tx
+        .select({
+          id: documents.id,
+          title: documents.title,
+          createdAt: documents.createdAt,
         })
-        .onConflictDoNothing({ target: documentFiles.checksum })
+        .from(documents)
+        .where(eq(documents.fileId, fileRecord.id))
+        .orderBy(asc(documents.createdAt), asc(documents.id))
+        .limit(1);
+
+      const [created] = await tx
+        .insert(documents)
+        .values({
+          ownerUserId: input.principal.userId,
+          fileId: fileRecord.id,
+          title,
+          source,
+          mimeType,
+        })
         .returning();
 
-      if (inserted) {
-        // This request created the row, so it owns storing the binary. Callers
-        // that lost the race wait for the object below instead.
-        await this.storageService.uploadBuffer(inserted.storageKey, input.buffer, mimeType);
-        insertedFile = inserted;
-      } else {
-        insertedFile = await this.findFileByChecksum(checksum);
-      }
-    }
-
-    if (!insertedFile) {
-      throw new ConflictException("Failed to resolve document file for this upload");
-    }
-
-    const fileRecord = insertedFile;
-
-    // Any document already pointing at this file record means the same bytes
-    // are in the archive. We still create a new document — that is deliberate,
-    // a file can legitimately be filed twice — but the caller has no other way
-    // to know, so the response says so (#92).
-    const [duplicateOf] = await this.databaseService.db
-      .select({
-        id: documents.id,
-        title: documents.title,
-        createdAt: documents.createdAt,
-      })
-      .from(documents)
-      .where(eq(documents.fileId, fileRecord.id))
-      .orderBy(asc(documents.createdAt), asc(documents.id))
-      .limit(1);
-
-    const [document] = await this.databaseService.db
-      .insert(documents)
-      .values({
-        ownerUserId: input.principal.userId,
-        fileId: fileRecord.id,
-        title,
-        source,
-        mimeType,
-      })
-      .returning();
+      return { document: created, duplicateOf: existingDocument };
+    });
 
     this.metricsService.incrementUploadsTotal();
     await this.recordAuditEvent({
@@ -951,6 +934,7 @@ export class DocumentsService {
         title: documents.title,
         status: documents.status,
         fileId: documents.fileId,
+        checksum: documentFiles.checksum,
         storageKey: documentFiles.storageKey,
         searchablePdfStorageKey: documents.searchablePdfStorageKey,
       })
@@ -970,6 +954,7 @@ export class DocumentsService {
     let deleteOriginalFile = false;
 
     await this.databaseService.db.transaction(async (tx) => {
+      await this.lockFileChecksum(tx, target.checksum);
       await tx.delete(documents).where(eq(documents.id, documentId));
 
       const [{ count }] = await tx
@@ -990,7 +975,9 @@ export class DocumentsService {
     }
 
     if (deleteOriginalFile) {
-      await this.storageService.deleteObject(target.storageKey).catch(() => undefined);
+      await this.deleteUnreferencedObject(target.checksum, target.storageKey).catch(
+        () => undefined,
+      );
     }
 
     await this.recordAuditEvent({
@@ -2481,14 +2468,88 @@ export class DocumentsService {
     return ids.map((id) => map.get(id)).filter(Boolean) as Document[];
   }
 
-  private async findFileByChecksum(checksum: string) {
+  /**
+   * Whether these bytes are already filed: a document points at them and the
+   * object exists. A record left over from a failed upload does not count.
+   */
+  async isArchived(checksum: string): Promise<boolean> {
     const [file] = await this.databaseService.db
-      .select()
+      .select({ storageKey: documentFiles.storageKey })
       .from(documentFiles)
+      .innerJoin(documents, eq(documents.fileId, documentFiles.id))
       .where(eq(documentFiles.checksum, checksum))
       .limit(1);
 
-    return file;
+    return file ? this.storageService.objectExists(file.storageKey) : false;
+  }
+
+  /**
+   * Serialises everything that creates or removes the stored binary of one
+   * checksum until the transaction ends. Row locks cannot do this: while the
+   * object is being written or deleted there may be no row to lock.
+   */
+  private async lockFileChecksum(tx: DatabaseTransaction, checksum: string): Promise<void> {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`document_files:${checksum}`}, 0))`,
+    );
+  }
+
+  private async ensureStoredFile(
+    tx: DatabaseTransaction,
+    input: { checksum: string; buffer: Buffer; filename: string; mimeType: string },
+  ) {
+    const [existing] = await tx
+      .select()
+      .from(documentFiles)
+      .where(eq(documentFiles.checksum, input.checksum))
+      .limit(1);
+
+    if (existing) {
+      // Versions that committed the record before storing could leave it
+      // without an object. The same bytes are at hand again, so repair it.
+      if (!(await this.storageService.objectExists(existing.storageKey))) {
+        await this.storageService.uploadBuffer(
+          existing.storageKey,
+          input.buffer,
+          existing.mimeType,
+        );
+      }
+      return existing;
+    }
+
+    const storageKey = `documents/${input.checksum}`;
+    await this.storageService.uploadBuffer(storageKey, input.buffer, input.mimeType);
+    const [inserted] = await tx
+      .insert(documentFiles)
+      .values({
+        checksum: input.checksum,
+        storageKey,
+        originalFilename: input.filename,
+        mimeType: input.mimeType,
+        sizeBytes: input.buffer.length,
+      })
+      .returning();
+    return inserted;
+  }
+
+  /**
+   * Runs after the deletion committed, so a failed commit can never leave a
+   * record without bytes. An upload may have stored them again since then;
+   * its record keeps the object alive.
+   */
+  private async deleteUnreferencedObject(checksum: string, storageKey: string): Promise<void> {
+    await this.databaseService.db.transaction(async (tx) => {
+      await this.lockFileChecksum(tx, checksum);
+      const [file] = await tx
+        .select({ id: documentFiles.id })
+        .from(documentFiles)
+        .where(eq(documentFiles.storageKey, storageKey))
+        .limit(1);
+
+      if (!file) {
+        await this.storageService.deleteObject(storageKey);
+      }
+    });
   }
 
   private async loadTagsByDocument(ids: string[]) {

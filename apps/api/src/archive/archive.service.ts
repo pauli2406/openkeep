@@ -462,13 +462,8 @@ export class ArchiveService {
 
         const buffer = await readFile(filePath);
         const checksum = createHash("sha256").update(buffer).digest("hex");
-        const [existingFile] = await this.databaseService.db
-          .select({ id: documentFiles.id })
-          .from(documentFiles)
-          .where(eq(documentFiles.checksum, checksum))
-          .limit(1);
 
-        if (existingFile) {
+        if (await this.documentsService.isArchived(checksum)) {
           items.push(
             await this.finalizeWatchFolderItem({
               configuredPath,

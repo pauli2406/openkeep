@@ -41,6 +41,20 @@ Flow:
 6. worker queues embeddings when semantic indexing is configured
 7. document becomes available for explorer, search, review, and detail views
 
+Stored binaries:
+
+- originals are content-addressed (`documents/<sha256>`); identical bytes share one
+  `document_files` row and one object, however many documents point at them
+- storing the object, inserting `document_files`, and inserting `documents` happen in one
+  transaction under a PostgreSQL advisory lock on the checksum. The row becomes visible only
+  once its bytes are stored, identical uploads wait for each other, and a storage failure
+  answers with an error and leaves no row behind
+- deleting the last document that uses a file removes the object after the deletion has
+  committed, under the same lock and only if no upload has stored the file again
+- an upload that finds a `document_files` row without an object (left behind by versions that
+  committed the row first) stores the bytes again. A watch-folder scan counts a file as a
+  duplicate only when a document uses it and its object exists
+
 Text block geometry:
 
 - `document_text_blocks.bounding_box` is nullable; parse providers that return no line

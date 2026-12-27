@@ -3,6 +3,8 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
+  NotFound,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -61,6 +63,19 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
     );
 
     return key;
+  }
+
+  /** Throws when storage cannot answer; an outage must not read as "missing". */
+  async objectExists(key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch (error) {
+      if (error instanceof NotFound) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async deleteObject(key: string): Promise<void> {
