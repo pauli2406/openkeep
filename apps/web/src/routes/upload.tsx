@@ -433,7 +433,9 @@ function ImportPage() {
               });
             } else if (doc.status === "ready") {
               // The API's embedding vocabulary is not_configured | queued |
-              // indexing | ready | stale | failed.
+              // indexing | ready | stale | failed. Checking for "pending" or
+              // "processing" matched nothing, so the row jumped to done and
+              // stopped polling before the Embed stage was ever shown.
               const embedding =
                 doc.embeddingStatus === "queued" || doc.embeddingStatus === "indexing";
               const embeddingFailed = doc.embeddingStatus === "failed";
