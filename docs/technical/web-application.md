@@ -92,15 +92,37 @@ Two things need care when adding UI:
 - login
 - setup
 - logout
-- initial token sync from storage
 - auth failure callback integration with the API client
+- following a sign-in or sign-out in another tab
 
 On startup, the app:
 
-1. syncs tokens from storage
-2. checks health
-3. fetches `/api/auth/me` when tokens exist
-4. updates authenticated state
+1. checks health
+2. fetches `/api/auth/me` when tokens exist
+3. updates authenticated state
+
+### Several Tabs
+
+All tabs of a browser share one session. The API rotates the refresh token on every
+use and answers a replayed one by revoking all sessions of the user, so
+`apps/web/src/lib/api.ts` follows these rules:
+
+- The tokens live in `localStorage` only. No tab keeps its own copy.
+- One tab refreshes at a time (`lib/cross-tab-lock.ts`). A tab that waited uses the
+  tokens the other one stored instead of refreshing again. Web Locks do this where the
+  browser offers them. They need a secure context, so an archive served over plain
+  `http` on a local network uses a short lease in `localStorage` instead.
+- An answer to a refresh is dropped when the stored session changed in the meantime.
+- Only a 400, 401 or 403 ends the session. If the API is down or throttling, the
+  tokens stay.
+- A request is repeated after a refresh only for the same user.
+
+`AuthProvider` listens for `storage` events. A sign-out in one tab signs out the
+others, and a different user signing in replaces the user and the query cache
+everywhere. None of this runs in the desktop app, where main owns authentication.
+
+If a tab is closed between the rotation on the server and storing the answer, the new
+refresh token is lost and the next refresh ends the session.
 
 ## API Usage Model
 

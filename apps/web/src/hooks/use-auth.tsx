@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -12,10 +13,11 @@ import {
   setTokens,
   clearTokens,
   hasTokens,
+  getSessionUserId,
+  onSessionChangedElsewhere,
   setOnAuthFailure,
-  syncTokensFromStorage,
 } from "@/lib/api";
-import type { QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 export interface UserLanguagePreferences {
   uiLanguage: "en" | "de";
@@ -65,6 +67,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
 
+  const queryClient = useQueryClient();
+  const lastUserId = useRef<string | null>(null);
+
+  const adoptUser = useCallback(
+    (next: User) => {
+      // The session changed while this answer was on its way.
+      const sessionUserId = getSessionUserId();
+      if (!hasTokens() || (sessionUserId && sessionUserId !== next.id)) return;
+
+      if (lastUserId.current && lastUserId.current !== next.id) {
+        // Cached documents belong to the previous user.
+        void queryClient.resetQueries();
+      }
+      lastUserId.current = next.id;
+      setUser(next);
+    },
+    [queryClient],
+  );
+
+  const loadUser = useCallback(async () => {
+    const { data } = await api.GET("/api/auth/me");
+    if (data) {
+      adoptUser(data as unknown as User);
+    }
+  }, [adoptUser]);
+
   const logout = useCallback(() => {
     clearTokens();
     setUser(null);
@@ -75,26 +103,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setOnAuthFailure(() => {});
   }, [logout]);
 
+  const userId = user?.id;
+  useEffect(
+    () =>
+      onSessionChangedElsewhere(() => {
+        if (!hasTokens()) {
+          setUser(null);
+        } else if (getSessionUserId() !== userId) {
+          setUser(null);
+          // Offline, this tab stays on the login page.
+          loadUser().catch(() => {});
+        }
+      }),
+    [loadUser, userId],
+  );
+
   useEffect(() => {
     async function checkSetup() {
-      syncTokensFromStorage();
       try {
         const { response } = await api.GET("/api/health");
         if (response.ok) {
           if (hasTokens()) {
-            const { data, response: meResponse } = await api.GET(
-              "/api/auth/me",
-            );
-            if (meResponse.ok && data) {
-              setUser(data as unknown as User);
-              setNeedsSetup(false);
-            } else {
-              clearTokens();
-              setNeedsSetup(false);
-            }
-          } else {
-            setNeedsSetup(false);
+            await loadUser();
           }
+          setNeedsSetup(false);
         }
       } catch {
         setNeedsSetup(false);
@@ -103,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     checkSetup();
-  }, []);
+  }, [loadUser]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<LoginResult> => {
@@ -129,14 +161,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setTokens(result.accessToken!, result.refreshToken!);
 
-      const { data: userData } = await api.GET("/api/auth/me");
-      if (userData) {
-        setUser(userData as unknown as User);
-      }
+      await loadUser();
       setNeedsSetup(false);
       return { requiresTwoFactor: false };
     },
-    [],
+    [loadUser],
   );
 
   const completeTwoFactorLogin = useCallback(
@@ -168,21 +197,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       setTokens(tokens.accessToken, tokens.refreshToken);
 
-      const { data: userData } = await api.GET("/api/auth/me");
-      if (userData) {
-        setUser(userData as unknown as User);
-      }
+      await loadUser();
       setNeedsSetup(false);
     },
-    [],
+    [loadUser],
   );
-
-  const refreshUser = useCallback(async () => {
-    const { data } = await api.GET("/api/auth/me");
-    if (data) {
-      setUser(data as unknown as User);
-    }
-  }, []);
 
   const setup = useCallback(
     async (email: string, password: string, displayName: string) => {
@@ -201,13 +220,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       setTokens(tokens.accessToken, tokens.refreshToken);
 
-      const { data: userData } = await api.GET("/api/auth/me");
-      if (userData) {
-        setUser(userData as unknown as User);
-      }
+      await loadUser();
       setNeedsSetup(false);
     },
-    [],
+    [loadUser],
   );
 
   const updatePreferences = useCallback(async (preferences: UserLanguagePreferences) => {
@@ -232,9 +248,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(message);
     }
 
-    const userData = (await response.json()) as User;
-    setUser(userData);
-  }, []);
+    adoptUser((await response.json()) as User);
+  }, [adoptUser]);
 
   return (
     <AuthContext.Provider
@@ -247,7 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         completeTwoFactorLogin,
         setup,
         updatePreferences,
-        refreshUser,
+        refreshUser: loadUser,
         logout,
       }}
     >

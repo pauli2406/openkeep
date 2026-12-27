@@ -10,7 +10,6 @@ import {
   hasTokens,
   setApiFailureHandler,
   setTokens,
-  syncTokensFromStorage,
 } from "@/lib/api";
 
 describe("API auth mode", () => {
@@ -85,7 +84,6 @@ describe("API auth mode", () => {
     );
     localStorage.setItem("openkeep.access-token", "expired-access-token");
     localStorage.setItem("openkeep.refresh-token", "expired-refresh-token");
-    syncTokensFromStorage();
 
     const response = await authFetch("/api/protected");
 
@@ -135,7 +133,6 @@ describe("API auth mode", () => {
     );
 
     configureApiAuthMode("main-owned");
-    syncTokensFromStorage();
     setTokens("renderer-access", "renderer-refresh");
     clearTokens();
     expect(hasTokens()).toBe(false);

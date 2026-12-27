@@ -1,8 +1,10 @@
 import createApiClient from "openapi-fetch";
 import type { paths } from "@openkeep/sdk";
+import { withCrossTabLock } from "./cross-tab-lock";
 
 const ACCESS_TOKEN_STORAGE_KEY = "openkeep.access-token";
 const REFRESH_TOKEN_STORAGE_KEY = "openkeep.refresh-token";
+const REFRESH_LOCK_NAME = "openkeep.refresh-lock";
 
 export type ApiAuthMode = "browser" | "main-owned";
 export type ApiFailure = "unauthorized" | "unavailable";
@@ -54,9 +56,6 @@ function writeStoredToken(key: string, value: string | null) {
   }
 }
 
-let accessToken: string | null = null;
-let refreshToken: string | null = null;
-let tokensInitialized = false;
 let onAuthFailure: (() => void) | null = null;
 let apiAuthMode: ApiAuthMode = "browser";
 let apiFailureHandler: ((failure: ApiFailure) => void) | null = null;
@@ -70,14 +69,7 @@ const retryableRequests = new WeakMap<Request, Request>();
  * renderer code neither accesses token storage nor retries 401 responses.
  */
 export function configureApiAuthMode(mode: ApiAuthMode) {
-  if (mode === apiAuthMode) {
-    return;
-  }
-
   apiAuthMode = mode;
-  accessToken = null;
-  refreshToken = null;
-  tokensInitialized = mode === "main-owned";
 }
 
 /**
@@ -102,68 +94,26 @@ function reportMainOwnedFailure(response: Response) {
   }
 }
 
-function ensureTokensInitialized() {
-  if (apiAuthMode === "main-owned") {
-    accessToken = null;
-    refreshToken = null;
-    tokensInitialized = true;
-    return;
-  }
-
-  if (!tokensInitialized) {
-    tokensInitialized = true;
-    accessToken = readStoredToken(ACCESS_TOKEN_STORAGE_KEY);
-    refreshToken = readStoredToken(REFRESH_TOKEN_STORAGE_KEY);
-  }
-}
-
-export function syncTokensFromStorage() {
-  if (apiAuthMode === "main-owned") {
-    accessToken = null;
-    refreshToken = null;
-    tokensInitialized = true;
-    return;
-  }
-
-  tokensInitialized = true;
-  accessToken = readStoredToken(ACCESS_TOKEN_STORAGE_KEY);
-  refreshToken = readStoredToken(REFRESH_TOKEN_STORAGE_KEY);
-}
-
+// The tokens live in localStorage only. A copy per tab would go stale as soon as
+// another tab refreshes, and presenting a rotated refresh token makes the API
+// revoke every session.
 export function setTokens(access: string, refresh: string) {
-  if (apiAuthMode === "main-owned") {
-    accessToken = null;
-    refreshToken = null;
-    tokensInitialized = true;
-    return;
-  }
-
-  accessToken = access;
-  refreshToken = refresh;
   writeStoredToken(ACCESS_TOKEN_STORAGE_KEY, access);
+  // Last, because other tabs react to this key and then read both.
   writeStoredToken(REFRESH_TOKEN_STORAGE_KEY, refresh);
 }
 
 export function clearTokens() {
-  accessToken = null;
-  refreshToken = null;
-  if (apiAuthMode === "main-owned") {
-    tokensInitialized = true;
-    return;
-  }
-
   writeStoredToken(ACCESS_TOKEN_STORAGE_KEY, null);
   writeStoredToken(REFRESH_TOKEN_STORAGE_KEY, null);
 }
 
-export function getAccessToken() {
-  ensureTokensInitialized();
-  return accessToken;
+function getAccessToken() {
+  return readStoredToken(ACCESS_TOKEN_STORAGE_KEY);
 }
 
-export function getRefreshToken() {
-  ensureTokensInitialized();
-  return refreshToken;
+function getRefreshToken() {
+  return readStoredToken(REFRESH_TOKEN_STORAGE_KEY);
 }
 
 export function setOnAuthFailure(handler: () => void) {
@@ -171,8 +121,41 @@ export function setOnAuthFailure(handler: () => void) {
 }
 
 export function hasTokens() {
-  ensureTokensInitialized();
-  return accessToken !== null && refreshToken !== null;
+  return getAccessToken() !== null && getRefreshToken() !== null;
+}
+
+function tokenUserId(token: string | null): string | null {
+  try {
+    const payload = token!.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/");
+    return (JSON.parse(atob(payload)) as { sub?: string }).sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The user the stored session belongs to, or null when that is unknown. */
+export function getSessionUserId() {
+  return tokenUserId(getAccessToken());
+}
+
+/**
+ * Calls `handler` when another tab signed in, signed out, or refreshed, and when
+ * this page returns from the back/forward cache, where it missed such changes.
+ */
+export function onSessionChangedElsewhere(handler: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    // The key is null when the whole storage was cleared.
+    if (event.key === REFRESH_TOKEN_STORAGE_KEY || event.key === null) handler();
+  };
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) handler();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("pageshow", onPageShow);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("pageshow", onPageShow);
+  };
 }
 
 export function getApiErrorMessage(error: unknown, fallback: string) {
@@ -212,52 +195,71 @@ export async function readApiErrorMessage(
 }
 
 // The API rotates refresh tokens and treats reuse as theft. Concurrent 401s
-// (e.g. parallel uploads with an expired access token) must therefore share ONE
-// refresh attempt — independent refreshes with the same token would revoke every
-// session and log the user out mid-batch.
-let refreshInFlight: Promise<boolean> | null = null;
+// (e.g. parallel uploads with an expired access token, or several restored tabs)
+// must therefore share ONE refresh attempt — independent refreshes with the same
+// token would revoke every session and log the user out mid-batch.
+let refreshInFlight: Promise<void> | null = null;
 
-function refreshAccessToken(): Promise<boolean> {
-  if (apiAuthMode === "main-owned") {
-    return Promise.resolve(false);
+/**
+ * Finds a token to repeat a request with after `sentToken` was answered by a
+ * 401. Returns null when the session is over or now belongs to someone else.
+ */
+async function renewAccessToken(sentToken: string | null): Promise<string | null> {
+  if (!sentToken) {
+    return null;
   }
 
-  if (!refreshInFlight) {
-    refreshInFlight = doRefreshAccessToken().finally(() => {
+  if (getAccessToken() === sentToken) {
+    refreshInFlight ??= withCrossTabLock(
+      REFRESH_LOCK_NAME,
+      // Another tab may refresh or sign out while this one waits.
+      () => getRefreshToken() !== null && getAccessToken() === sentToken,
+      refreshTokens,
+    ).finally(() => {
       refreshInFlight = null;
     });
+    await refreshInFlight;
   }
-  return refreshInFlight;
+
+  const current = getAccessToken();
+  return current !== sentToken && tokenUserId(current) === tokenUserId(sentToken)
+    ? current
+    : null;
 }
 
-async function doRefreshAccessToken(): Promise<boolean> {
-  if (apiAuthMode === "main-owned") {
-    return false;
-  }
-
-  ensureTokensInitialized();
-  if (!refreshToken) {
-    return false;
-  }
-
-  const refreshResponse = await fetchWithCurrentGlobal(toApiUrl("/api/auth/refresh"), {
+async function refreshTokens(): Promise<void> {
+  const presented = getRefreshToken();
+  const response = await fetchWithCurrentGlobal(toApiUrl("/api/auth/refresh"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
+    body: JSON.stringify({ refreshToken: presented }),
   });
+  const tokens = response.ok
+    ? ((await response.json()) as { accessToken: string; refreshToken: string })
+    : null;
 
-  if (!refreshResponse.ok) {
-    clearTokens();
-    onAuthFailure?.();
-    return false;
+  // Signed out or signed in afresh meanwhile: this answer is about a session
+  // that no longer exists.
+  if (getRefreshToken() !== presented) {
+    return;
   }
 
-  const tokens = (await refreshResponse.json()) as {
-    accessToken: string;
-    refreshToken: string;
-  };
-  setTokens(tokens.accessToken, tokens.refreshToken);
-  return true;
+  if (tokens) {
+    setTokens(tokens.accessToken, tokens.refreshToken);
+  } else if ([400, 401, 403].includes(response.status)) {
+    // Any other status says nothing about the session, and clearing the tokens
+    // would sign out every tab.
+    clearTokens();
+    onAuthFailure?.();
+  }
+}
+
+function withBearerToken(init: RequestInit | undefined, token: string | null) {
+  const headers = new Headers(init?.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return { ...init, headers };
 }
 
 export async function authFetch(input: string, init?: RequestInit): Promise<Response> {
@@ -267,32 +269,17 @@ export async function authFetch(input: string, init?: RequestInit): Promise<Resp
     return response;
   }
 
-  ensureTokensInitialized();
-  const headers = new Headers(init?.headers);
-  if (accessToken) {
-    headers.set("Authorization", `Bearer ${accessToken}`);
-  }
-
   const url = toApiUrl(input);
-
-  let response = await fetchWithCurrentGlobal(url, {
-    ...init,
-    headers,
-  });
-
-  if (response.status === 401 && (await refreshAccessToken())) {
-    const retryHeaders = new Headers(init?.headers);
-    if (accessToken) {
-      retryHeaders.set("Authorization", `Bearer ${accessToken}`);
-    }
-
-    response = await fetchWithCurrentGlobal(url, {
-      ...init,
-      headers: retryHeaders,
-    });
+  const sentToken = getAccessToken();
+  const response = await fetchWithCurrentGlobal(url, withBearerToken(init, sentToken));
+  if (response.status !== 401) {
+    return response;
   }
 
-  return response;
+  const renewedToken = await renewAccessToken(sentToken);
+  return renewedToken
+    ? fetchWithCurrentGlobal(url, withBearerToken(init, renewedToken))
+    : response;
 }
 
 const client = createApiClient<paths>({
@@ -307,7 +294,7 @@ client.use({
       return request;
     }
 
-    ensureTokensInitialized();
+    const accessToken = getAccessToken();
     if (accessToken) {
       request.headers.set("Authorization", `Bearer ${accessToken}`);
     }
@@ -320,7 +307,7 @@ client.use({
       return response;
     }
 
-    // If we get a 401 and have a refresh token, try to refresh
+    // If we get a 401, try to refresh
     const isRefreshableAuthRequest =
       request.url.includes("/api/auth/me") || request.url.includes("/api/auth/tokens");
     const isBlockedAuthRequest =
@@ -330,17 +317,18 @@ client.use({
 
     if (
       response.status === 401 &&
-      refreshToken &&
       (!request.url.includes("/api/auth/") || isRefreshableAuthRequest) &&
       !isBlockedAuthRequest
     ) {
-      if (await refreshAccessToken()) {
-
+      const sentToken =
+        request.headers.get("Authorization")?.replace("Bearer ", "") ?? null;
+      const renewedToken = await renewAccessToken(sentToken);
+      if (renewedToken) {
         // Retry the original request with new token
         const retryRequest = new Request(retryableRequests.get(request) ?? request, {
           headers: new Headers(request.headers),
         });
-        retryRequest.headers.set("Authorization", `Bearer ${accessToken}`);
+        retryRequest.headers.set("Authorization", `Bearer ${renewedToken}`);
         return fetchWithCurrentGlobal(retryRequest);
       }
     }

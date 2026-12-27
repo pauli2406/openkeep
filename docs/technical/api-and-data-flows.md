@@ -19,7 +19,8 @@ Relevant endpoints:
 - `POST /api/auth/tokens`
 - `DELETE /api/auth/tokens/:id`
 
-The web app stores access and refresh tokens client-side and refreshes access tokens automatically when needed.
+The web app stores access and refresh tokens client-side and refreshes access tokens automatically when needed. Its tabs share one session and
+refresh one at a time; see [Web Application](./web-application.md#several-tabs).
 
 ## Document Ingestion Flow
 

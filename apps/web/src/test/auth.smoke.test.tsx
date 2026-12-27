@@ -9,7 +9,7 @@ import {
   makeDocument,
 } from "./fixtures";
 import { server } from "./msw-server";
-import { api, syncTokensFromStorage } from "@/lib/api";
+import { api } from "@/lib/api";
 
 function mockDashboardData() {
   server.use(
@@ -208,7 +208,6 @@ describe("auth smoke", () => {
 
     localStorage.setItem("openkeep.access-token", "expired-access-token");
     localStorage.setItem("openkeep.refresh-token", "saved-refresh-token");
-    syncTokensFromStorage();
 
     const { data, error } = await api.POST("/api/auth/tokens", {
       body: { name: "App" },

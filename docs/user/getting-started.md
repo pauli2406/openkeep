@@ -110,6 +110,9 @@ Settings is split into three sections, reached from its left navigation:
 authentication and API tokens — lives on the `Profile` page, opened from the
 menu under your name at the bottom of the sidebar.
 
+All tabs of one browser share the same sign-in. Logging out in one tab logs out the
+others.
+
 ## Light and Dark Appearance
 
 OpenKeep follows your operating system's light or dark setting by default.
