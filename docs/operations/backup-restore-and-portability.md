@@ -102,6 +102,17 @@ refuses versions it does not know.
 
 Export a new snapshot after upgrading, so that your backup contains everything.
 
+## Snapshot Size
+
+A snapshot is one JSON document with every original file inside, which makes it about a third
+larger than the files. Check that you can still import what you export:
+
+- the API accepts snapshots up to `ARCHIVE_IMPORT_MAX_BYTES`, 500 MiB by default. Larger
+  requests are answered with `413`
+- a reverse proxy in front of the API may have a lower limit for request bodies
+- an archive that approaches 500 MiB has outgrown snapshots. Back up PostgreSQL and object
+  storage directly instead
+
 ## What a Snapshot Is Not
 
 A snapshot is not automatically a complete infrastructure backup strategy.

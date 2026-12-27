@@ -141,10 +141,15 @@ These values affect:
 ## API Limits
 
 - `MAX_UPLOAD_BYTES`
+- `ARCHIVE_IMPORT_MAX_BYTES`
 - `SEARCH_DEFAULT_PAGE_SIZE`
 - `SEARCH_MAX_PAGE_SIZE`
 
-These control upload size and search pagination limits.
+These control upload size, the size of an archive snapshot that can be imported, and search
+pagination limits. `ARCHIVE_IMPORT_MAX_BYTES` defaults to 500 MiB (`524288000`) and applies
+only to `POST /api/archive/import`; every other JSON request stays limited to 1 MiB. Raising
+it further gains almost nothing, because Node cannot parse a much longer JSON text. An import holds the
+snapshot in memory several times over, so lower the value on a small host.
 
 ## Embedding and LLM Providers
 

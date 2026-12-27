@@ -182,6 +182,9 @@ export const AppEnvSchema = z.object({
   // Absolute base URL of the web app, used for links in outbound email.
   PUBLIC_URL: EmptyStringToUndefined(z.string().url().optional()),
   MAX_UPLOAD_BYTES: NumberFromEnv.default(67_108_864),
+  // A snapshot carries every original file inside one JSON body. The default is
+  // just below the longest string Node can parse, so raising it gains nothing.
+  ARCHIVE_IMPORT_MAX_BYTES: NumberFromEnv.default(524_288_000),
   SEARCH_DEFAULT_PAGE_SIZE: NumberFromEnv.default(20),
   SEARCH_MAX_PAGE_SIZE: NumberFromEnv.default(100),
   LOG_LEVEL: z

@@ -4370,5 +4370,47 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(response.status).toBe(400);
       expect(await storedAliases()).toEqual(["Landlord Alias"]);
     });
+
+    it("imports a snapshot of realistic size", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const lineCount = 12_000;
+      await databaseService.pool.query(
+        `INSERT INTO document_text_blocks (document_id, page_number, line_index, text)
+         SELECT $1::uuid, 1, line, repeat('text ', 20) FROM generate_series(0, $2::int - 1) line`,
+        [lease.id, lineCount],
+      );
+      const snapshot = await exportSnapshot();
+      expect(JSON.stringify(snapshot).length).toBeGreaterThan(1024 * 1024);
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      const blocks = await databaseService.pool.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM document_text_blocks",
+      );
+      expect(blocks.rows[0]?.count).toBe(lineCount);
+    });
+
+    it("accepts large bodies only on the import route and only from signed-in callers", async () => {
+      const body = { mode: "replace", padding: "x".repeat(2 * 1024 * 1024) };
+
+      const anonymous = await request(app.getHttpServer()).post("/api/archive/import").send(body);
+      expect(anonymous.status).toBe(401);
+
+      const authenticated = await request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send(body);
+      expect(authenticated.status).toBe(400);
+
+      // Injected: over a socket the server hangs up while the client still writes.
+      const otherRoute = await app.inject({
+        method: "POST",
+        url: "/api/taxonomies/tags",
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: { name: body.padding },
+      });
+      expect(otherRoute.statusCode).toBe(413);
+    });
   });
 });

@@ -7,6 +7,7 @@ import { loadConfig } from "@openkeep/config";
 import { patchNestJsSwagger, ZodValidationPipe } from "nestjs-zod";
 
 import { AppModule } from "./app.module";
+import { AccessAuthGuard } from "./auth/access-auth.guard";
 
 export const createApp = async () => {
   const config = loadConfig();
@@ -39,6 +40,20 @@ export const createApp = async () => {
         "max-age=63072000; includeSubDomains",
       );
       done(null, payload);
+    });
+
+  // Fastify's default JSON limit of 1 MiB rejects any real archive snapshot, so
+  // the import route gets its own. Guards only run once the body is in memory;
+  // authenticating before that keeps anonymous callers from sending large bodies.
+  const authGuard = app.get(AccessAuthGuard, { strict: false });
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook("onRoute", (route) => {
+      if (route.method === "POST" && route.url === "/api/archive/import") {
+        route.bodyLimit = config.ARCHIVE_IMPORT_MAX_BYTES;
+        route.onRequest = (request) => authGuard.authenticate(request);
+      }
     });
 
   await app.register(cookie);

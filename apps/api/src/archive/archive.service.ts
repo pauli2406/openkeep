@@ -1041,11 +1041,11 @@ export class ArchiveService {
     snapshot: ImportableArchiveSnapshot,
     categoryIds: Map<string, string>,
   ) {
-    if (snapshot.tags.length > 0) {
+    for (const rows of inBatches(snapshot.tags)) {
       await tx
         .insert(tags)
         .values(
-          snapshot.tags.map((row) => ({
+          rows.map((row) => ({
             ...row,
             createdAt: this.parseTimestamp(row.createdAt),
           })),
@@ -1060,11 +1060,11 @@ export class ArchiveService {
         });
     }
 
-    if (snapshot.correspondents.length > 0) {
+    for (const rows of inBatches(snapshot.correspondents)) {
       await tx
         .insert(correspondents)
         .values(
-          snapshot.correspondents.map((row) => {
+          rows.map((row) => {
             const categoryId = categoryIds.get(row.categoryId ?? "") ?? null;
             return {
               ...row,
@@ -1104,11 +1104,11 @@ export class ArchiveService {
         });
     }
 
-    if (snapshot.documentTypes.length > 0) {
+    for (const rows of inBatches(snapshot.documentTypes)) {
       await tx
         .insert(documentTypes)
         .values(
-          snapshot.documentTypes.map((row) => ({
+          rows.map((row) => ({
             ...row,
             requiredFields: row.requiredFields ?? [],
             createdAt: this.parseTimestamp(row.createdAt),
@@ -1131,34 +1131,32 @@ export class ArchiveService {
     tx: DatabaseTransaction,
     snapshot: ImportableArchiveSnapshot,
   ) {
-    if (snapshot.files.length === 0) {
-      return;
+    for (const rows of inBatches(snapshot.files)) {
+      await tx
+        .insert(documentFiles)
+        .values(
+          rows.map((row) => ({
+            id: row.id,
+            checksum: row.checksum,
+            storageKey: row.storageKey,
+            originalFilename: row.originalFilename,
+            mimeType: row.mimeType,
+            sizeBytes: row.sizeBytes,
+            createdAt: this.parseTimestamp(row.createdAt),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: documentFiles.id,
+          set: {
+            checksum: sql`excluded.checksum`,
+            storageKey: sql`excluded.storage_key`,
+            originalFilename: sql`excluded.original_filename`,
+            mimeType: sql`excluded.mime_type`,
+            sizeBytes: sql`excluded.size_bytes`,
+            createdAt: sql`excluded.created_at`,
+          },
+        });
     }
-
-    await tx
-      .insert(documentFiles)
-      .values(
-        snapshot.files.map((row) => ({
-          id: row.id,
-          checksum: row.checksum,
-          storageKey: row.storageKey,
-          originalFilename: row.originalFilename,
-          mimeType: row.mimeType,
-          sizeBytes: row.sizeBytes,
-          createdAt: this.parseTimestamp(row.createdAt),
-        })),
-      )
-      .onConflictDoUpdate({
-        target: documentFiles.id,
-        set: {
-          checksum: sql`excluded.checksum`,
-          storageKey: sql`excluded.storage_key`,
-          originalFilename: sql`excluded.original_filename`,
-          mimeType: sql`excluded.mime_type`,
-          sizeBytes: sql`excluded.size_bytes`,
-          createdAt: sql`excluded.created_at`,
-        },
-      });
   }
 
   private async upsertDocuments(
@@ -1166,97 +1164,95 @@ export class ArchiveService {
     snapshot: ImportableArchiveSnapshot,
     ownerUserId: string,
   ) {
-    if (snapshot.documents.length === 0) {
-      return;
+    for (const rows of inBatches(snapshot.documents)) {
+      await tx
+        .insert(documents)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            ownerUserId,
+            amount: row.amount === null ? null : row.amount.toFixed(2),
+            confidence: row.confidence === null ? null : row.confidence.toFixed(2),
+            issueDate: this.parseDateOnly(row.issueDate),
+            dueDate: this.parseDateOnly(row.dueDate),
+            taskCompletedAt: row.taskCompletedAt ? this.parseTimestamp(row.taskCompletedAt) : null,
+            expiryDate: this.parseDateOnly(row.expiryDate),
+            holderName: row.holderName,
+            issuingAuthority: row.issuingAuthority,
+            reviewedAt: row.reviewedAt ? this.parseTimestamp(row.reviewedAt) : null,
+            createdAt: this.parseTimestamp(row.createdAt),
+            processedAt: row.processedAt ? this.parseTimestamp(row.processedAt) : null,
+            updatedAt: this.parseTimestamp(row.updatedAt),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: documents.id,
+          set: {
+            ownerUserId,
+            fileId: sql`excluded.file_id`,
+            title: sql`excluded.title`,
+            source: sql`excluded.source`,
+            status: sql`excluded.status`,
+            mimeType: sql`excluded.mime_type`,
+            language: sql`excluded.language`,
+            fullText: sql`excluded.full_text`,
+            pageCount: sql`excluded.page_count`,
+            issueDate: sql`excluded.issue_date`,
+            dueDate: sql`excluded.due_date`,
+            taskCompletedAt: sql`excluded.task_completed_at`,
+            expiryDate: sql`excluded.expiry_date`,
+            amount: sql`excluded.amount`,
+            currency: sql`excluded.currency`,
+            referenceNumber: sql`excluded.reference_number`,
+            holderName: sql`excluded.holder_name`,
+            issuingAuthority: sql`excluded.issuing_authority`,
+            confidence: sql`excluded.confidence`,
+            reviewStatus: sql`excluded.review_status`,
+            reviewReasons: sql`excluded.review_reasons`,
+            reviewedAt: sql`excluded.reviewed_at`,
+            reviewNote: sql`excluded.review_note`,
+            searchablePdfStorageKey: sql`excluded.searchable_pdf_storage_key`,
+            parseProvider: sql`excluded.parse_provider`,
+            chunkCount: sql`excluded.chunk_count`,
+            embeddingStatus: sql`excluded.embedding_status`,
+            embeddingProvider: sql`excluded.embedding_provider`,
+            embeddingModel: sql`excluded.embedding_model`,
+            lastProcessingError: sql`excluded.last_processing_error`,
+            correspondentId: sql`excluded.correspondent_id`,
+            documentTypeId: sql`excluded.document_type_id`,
+            metadata: sql`excluded.metadata`,
+            createdAt: sql`excluded.created_at`,
+            processedAt: sql`excluded.processed_at`,
+            updatedAt: sql`excluded.updated_at`,
+          },
+        });
     }
-
-    await tx
-      .insert(documents)
-      .values(
-        snapshot.documents.map((row) => ({
-          ...row,
-          ownerUserId,
-          amount: row.amount === null ? null : row.amount.toFixed(2),
-          confidence: row.confidence === null ? null : row.confidence.toFixed(2),
-          issueDate: this.parseDateOnly(row.issueDate),
-          dueDate: this.parseDateOnly(row.dueDate),
-          taskCompletedAt: row.taskCompletedAt ? this.parseTimestamp(row.taskCompletedAt) : null,
-          expiryDate: this.parseDateOnly(row.expiryDate),
-          holderName: row.holderName,
-          issuingAuthority: row.issuingAuthority,
-          reviewedAt: row.reviewedAt ? this.parseTimestamp(row.reviewedAt) : null,
-          createdAt: this.parseTimestamp(row.createdAt),
-          processedAt: row.processedAt ? this.parseTimestamp(row.processedAt) : null,
-          updatedAt: this.parseTimestamp(row.updatedAt),
-        })),
-      )
-      .onConflictDoUpdate({
-        target: documents.id,
-        set: {
-          ownerUserId,
-          fileId: sql`excluded.file_id`,
-          title: sql`excluded.title`,
-          source: sql`excluded.source`,
-          status: sql`excluded.status`,
-          mimeType: sql`excluded.mime_type`,
-          language: sql`excluded.language`,
-          fullText: sql`excluded.full_text`,
-          pageCount: sql`excluded.page_count`,
-          issueDate: sql`excluded.issue_date`,
-          dueDate: sql`excluded.due_date`,
-          taskCompletedAt: sql`excluded.task_completed_at`,
-          expiryDate: sql`excluded.expiry_date`,
-          amount: sql`excluded.amount`,
-          currency: sql`excluded.currency`,
-          referenceNumber: sql`excluded.reference_number`,
-          holderName: sql`excluded.holder_name`,
-          issuingAuthority: sql`excluded.issuing_authority`,
-          confidence: sql`excluded.confidence`,
-          reviewStatus: sql`excluded.review_status`,
-          reviewReasons: sql`excluded.review_reasons`,
-          reviewedAt: sql`excluded.reviewed_at`,
-          reviewNote: sql`excluded.review_note`,
-          searchablePdfStorageKey: sql`excluded.searchable_pdf_storage_key`,
-          parseProvider: sql`excluded.parse_provider`,
-          chunkCount: sql`excluded.chunk_count`,
-          embeddingStatus: sql`excluded.embedding_status`,
-          embeddingProvider: sql`excluded.embedding_provider`,
-          embeddingModel: sql`excluded.embedding_model`,
-          lastProcessingError: sql`excluded.last_processing_error`,
-          correspondentId: sql`excluded.correspondent_id`,
-          documentTypeId: sql`excluded.document_type_id`,
-          metadata: sql`excluded.metadata`,
-          createdAt: sql`excluded.created_at`,
-          processedAt: sql`excluded.processed_at`,
-          updatedAt: sql`excluded.updated_at`,
-        },
-      });
   }
 
   private async insertDocumentScopedRows(
     tx: DatabaseTransaction,
     snapshot: ImportableArchiveSnapshot,
   ) {
-    if (snapshot.documentTagLinks.length > 0) {
+    for (const rows of inBatches(snapshot.documentTagLinks)) {
       await tx.insert(documentTagLinks).values(
-        snapshot.documentTagLinks.map((row) => ({
+        rows.map((row) => ({
           ...row,
           createdAt: this.parseTimestamp(row.createdAt),
         })),
       );
     }
 
-    if (snapshot.documentPages.length > 0) {
-      await tx.insert(documentPages).values(snapshot.documentPages);
+    for (const rows of inBatches(snapshot.documentPages)) {
+      await tx.insert(documentPages).values(rows);
     }
 
-    if (snapshot.documentTextBlocks.length > 0) {
-      await tx.insert(documentTextBlocks).values(snapshot.documentTextBlocks);
+    for (const rows of inBatches(snapshot.documentTextBlocks)) {
+      await tx.insert(documentTextBlocks).values(rows);
     }
 
-    if (snapshot.documentChunks.length > 0) {
+    for (const rows of inBatches(snapshot.documentChunks)) {
       await tx.insert(documentChunks).values(
-        snapshot.documentChunks.map((row) => ({
+        rows.map((row) => ({
           ...row,
           createdAt: this.parseTimestamp(row.createdAt),
         })),
@@ -1307,36 +1303,34 @@ export class ArchiveService {
     tx: DatabaseTransaction,
     snapshot: ImportableArchiveSnapshot,
   ) {
-    if (snapshot.processingJobs.length === 0) {
-      return;
+    for (const rows of inBatches(snapshot.processingJobs)) {
+      await tx
+        .insert(processingJobs)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            startedAt: row.startedAt ? this.parseTimestamp(row.startedAt) : null,
+            finishedAt: row.finishedAt ? this.parseTimestamp(row.finishedAt) : null,
+            createdAt: this.parseTimestamp(row.createdAt),
+            updatedAt: this.parseTimestamp(row.updatedAt),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: processingJobs.id,
+          set: {
+            documentId: sql`excluded.document_id`,
+            queueName: sql`excluded.queue_name`,
+            status: sql`excluded.status`,
+            attempts: sql`excluded.attempts`,
+            payload: sql`excluded.payload`,
+            lastError: sql`excluded.last_error`,
+            startedAt: sql`excluded.started_at`,
+            finishedAt: sql`excluded.finished_at`,
+            createdAt: sql`excluded.created_at`,
+            updatedAt: sql`excluded.updated_at`,
+          },
+        });
     }
-
-    await tx
-      .insert(processingJobs)
-      .values(
-        snapshot.processingJobs.map((row) => ({
-          ...row,
-          startedAt: row.startedAt ? this.parseTimestamp(row.startedAt) : null,
-          finishedAt: row.finishedAt ? this.parseTimestamp(row.finishedAt) : null,
-          createdAt: this.parseTimestamp(row.createdAt),
-          updatedAt: this.parseTimestamp(row.updatedAt),
-        })),
-      )
-      .onConflictDoUpdate({
-        target: processingJobs.id,
-        set: {
-          documentId: sql`excluded.document_id`,
-          queueName: sql`excluded.queue_name`,
-          status: sql`excluded.status`,
-          attempts: sql`excluded.attempts`,
-          payload: sql`excluded.payload`,
-          lastError: sql`excluded.last_error`,
-          startedAt: sql`excluded.started_at`,
-          finishedAt: sql`excluded.finished_at`,
-          createdAt: sql`excluded.created_at`,
-          updatedAt: sql`excluded.updated_at`,
-        },
-      });
   }
 
   private async upsertAuditEvents(
@@ -1344,29 +1338,27 @@ export class ArchiveService {
     snapshot: ImportableArchiveSnapshot,
     actorUserId: string,
   ) {
-    if (snapshot.auditEvents.length === 0) {
-      return;
+    for (const rows of inBatches(snapshot.auditEvents)) {
+      await tx
+        .insert(auditEvents)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            actorUserId: row.actorUserId ? actorUserId : null,
+            createdAt: this.parseTimestamp(row.createdAt),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: auditEvents.id,
+          set: {
+            actorUserId: sql`excluded.actor_user_id`,
+            documentId: sql`excluded.document_id`,
+            eventType: sql`excluded.event_type`,
+            payload: sql`excluded.payload`,
+            createdAt: sql`excluded.created_at`,
+          },
+        });
     }
-
-    await tx
-      .insert(auditEvents)
-      .values(
-        snapshot.auditEvents.map((row) => ({
-          ...row,
-          actorUserId: row.actorUserId ? actorUserId : null,
-          createdAt: this.parseTimestamp(row.createdAt),
-        })),
-      )
-      .onConflictDoUpdate({
-        target: auditEvents.id,
-        set: {
-          actorUserId: sql`excluded.actor_user_id`,
-          documentId: sql`excluded.document_id`,
-          eventType: sql`excluded.event_type`,
-          payload: sql`excluded.payload`,
-          createdAt: sql`excluded.created_at`,
-        },
-      });
   }
 
   private async listFilesRecursive(root: string): Promise<string[]> {
