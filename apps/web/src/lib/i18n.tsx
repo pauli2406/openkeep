@@ -393,6 +393,8 @@ export type TranslationKey =
   | "settings.exportArchiveFailed"
   | "settings.snapshotJson"
   | "settings.replace"
+  | "settings.replaceArchiveTitle"
+  | "settings.replaceArchiveDescription"
   | "settings.snapshotPlaceholder"
   | "settings.importSnapshot"
   | "settings.importArchiveFailed"
@@ -1220,6 +1222,8 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.exportArchiveFailed": "Failed to export archive.",
     "settings.snapshotJson": "Snapshot JSON",
     "settings.replace": "Replace",
+    "settings.replaceArchiveTitle": "Replace the archive?",
+    "settings.replaceArchiveDescription": "The snapshot replaces everything in the archive. Documents it does not contain are deleted. This cannot be undone.",
     "settings.snapshotPlaceholder": "Export a snapshot or paste one here for import",
     "settings.importSnapshot": "Import Snapshot",
     "settings.importArchiveFailed": "Failed to import archive.",
@@ -2047,6 +2051,8 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.exportArchiveFailed": "Archiv-Export fehlgeschlagen.",
     "settings.snapshotJson": "Schnappschuss-JSON",
     "settings.replace": "Ersetzen",
+    "settings.replaceArchiveTitle": "Archiv ersetzen?",
+    "settings.replaceArchiveDescription": "Der Schnappschuss ersetzt alles im Archiv. Dokumente, die er nicht enthält, werden gelöscht. Das lässt sich nicht rückgängig machen.",
     "settings.snapshotPlaceholder": "Exportiere einen Schnappschuss oder fuge hier einen für den Import ein",
     "settings.importSnapshot": "Schnappschuss importieren",
     "settings.importArchiveFailed": "Archiv-Import fehlgeschlagen.",

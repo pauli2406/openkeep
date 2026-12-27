@@ -180,6 +180,9 @@ describe("desktop archive administration parity", () => {
     await user.click(snapshot);
     await user.paste(JSON.stringify({ version: 1, documents: [] }));
     await user.click(screen.getByRole("button", { name: "Import Snapshot" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }),
+    );
     await waitFor(() => expect(imports).toHaveLength(1));
     expect(imports[0]).toMatchObject({ mode: "replace" });
     expect(await screen.findByText("Last Import Result")).toBeInTheDocument();
