@@ -1444,7 +1444,10 @@ export const ArchiveTagSchema = TagSchema.extend({
   createdAt: ArchiveTimestampSchema,
 });
 
+// Correspondents and document types may carry an empty slug when their name has
+// no Latin transliteration. That must not make the archive impossible to export.
 export const ArchiveCorrespondentSchema = CorrespondentSchema.extend({
+  slug: z.string(),
   normalizedName: z.string().min(1),
   createdAt: ArchiveTimestampSchema,
   summary: z.string().nullable().optional(),
@@ -1481,6 +1484,7 @@ export const ArchiveDocumentQaEntrySchema = z.object({
 });
 
 export const ArchiveDocumentTypeSchema = DocumentTypeSchema.extend({
+  slug: z.string(),
   createdAt: ArchiveTimestampSchema,
 });
 

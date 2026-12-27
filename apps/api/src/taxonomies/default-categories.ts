@@ -1,4 +1,4 @@
-import slugify from "slugify";
+import { slugWithFallback } from "../processing/normalization.util";
 
 /**
  * The canonical life domains every archive starts with. Builtin categories
@@ -20,8 +20,8 @@ export const DEFAULT_CATEGORIES = [
   "Other",
 ] as const;
 
-export const categorySlug = (name: string): string =>
-  slugify(name, { lower: true, strict: true, trim: true }).slice(0, 255);
+/** Migration 0021 rewrites stored empty slugs with the same recipe. */
+export const categorySlug = (name: string): string => slugWithFallback(name, "category");
 
 export const createDefaultCategoryValues = () =>
   DEFAULT_CATEGORIES.map((name) => ({

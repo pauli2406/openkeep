@@ -184,12 +184,10 @@ export const computeConfidence = (values: {
 export const stripDiacritics = (value: string): string =>
   value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 
-// The single slug strategy for tags: every writer (processing pipeline,
-// taxonomy CRUD, backfill migration 0020) must produce the same slug for the
-// same name, or lookups create duplicate tag rows. slugify drops scripts it
-// cannot transliterate (CJK, emoji), which would collapse every such tag onto
-// one empty slug — fall back to a hash of the normalized name instead.
-export const tagSlug = (name: string): string => {
+// slugify drops scripts it cannot transliterate (CJK, emoji), which would
+// collapse every such name onto one empty slug — fall back to a hash of the
+// normalized name instead.
+export const slugWithFallback = (name: string, prefix: string): string => {
   const slug = slugify(name, {
     lower: true,
     strict: true,
@@ -201,8 +199,13 @@ export const tagSlug = (name: string): string => {
   }
 
   const normalized = name.trim().toLowerCase().replace(/\s+/g, " ");
-  return `tag-${createHash("sha256").update(normalized).digest("hex").slice(0, 16)}`;
+  return `${prefix}-${createHash("sha256").update(normalized).digest("hex").slice(0, 16)}`;
 };
+
+// The single slug strategy for tags: every writer (processing pipeline,
+// taxonomy CRUD, backfill migration 0020) must produce the same slug for the
+// same name, or lookups create duplicate tag rows.
+export const tagSlug = (name: string): string => slugWithFallback(name, "tag");
 
 export const normalizeCorrespondentName = (
   raw: string | null | undefined,

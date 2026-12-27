@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "crypto";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { resolve } from "path";
 
@@ -36,7 +36,7 @@ import { CorrespondentIntelligenceService } from "../src/explorer/correspondent-
 import { ExplorerService } from "../src/explorer/explorer.service";
 import { padEmbedding, serializeHalfVector } from "../src/processing/embedding.util";
 import { ProcessingService } from "../src/processing/processing.service";
-import { createDefaultCategoryValues } from "../src/taxonomies/default-categories";
+import { categorySlug, createDefaultCategoryValues } from "../src/taxonomies/default-categories";
 import {
   DEFAULT_DOCUMENT_TYPE_NAMES,
   createDefaultDocumentTypeValues,
@@ -210,8 +210,9 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
 
     const created = await createApp();
     app = created.app;
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    // supertest connects to 127.0.0.1 but lets a server that is not listening pick
+    // a free port on ::, which another process may already use on 127.0.0.1.
+    await app.listen(0, "127.0.0.1");
     databaseService = app.get(DatabaseService);
     storageService = app.get(ObjectStorageService);
     processingService = app.get(ProcessingService);
@@ -4369,6 +4370,41 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       const response = await importSnapshot("replace", snapshot);
       expect(response.status).toBe(400);
       expect(await storedAliases()).toEqual(["Landlord Alias"]);
+    });
+
+    it("exports and imports taxonomies whose names have no Latin transliteration", async () => {
+      await becomeFreshInstance();
+      const created = await request(app.getHttpServer())
+        .post("/api/taxonomies/categories")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ name: "\u{1F3E1}" });
+      expect(created.body.slug).toMatch(/^category-[0-9a-f]{16}$/);
+      await databaseService.db.insert(documentTypes).values({ name: "\u767C\u7968", slug: "" });
+      const garden = await seedCorrespondent("Nursery", created.body.id);
+
+      const snapshot = await exportSnapshot();
+      await becomeFreshInstance();
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+      expect(await storedCategoryOf(garden.id)).toMatchObject({ name: "\u{1F3E1}" });
+    });
+
+    it("migrates stored empty category slugs to the slug the API computes", async () => {
+      await becomeFreshInstance();
+      const name = "  \u65E5\u672C\u8A9E   \u{1F3E1} ";
+      const [category] = await databaseService.db
+        .insert(categories)
+        .values({ name, slug: "" })
+        .returning();
+
+      await databaseService.pool.query(
+        await readFile(resolve(migrationsFolder, "0021_category_slug_fallback.sql"), "utf8"),
+      );
+
+      const [migrated] = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.id, category.id));
+      expect(migrated.slug).toBe(categorySlug(name));
     });
 
     it("imports a snapshot of realistic size", async () => {
