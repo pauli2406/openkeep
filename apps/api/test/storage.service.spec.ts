@@ -10,8 +10,13 @@ describe("ObjectStorageService", () => {
   let storage: ObjectStorageService;
 
   beforeEach(async () => {
-    // Accepts every request and never answers.
-    server = createServer(() => undefined);
+    // Never answers, or stops in the middle of the body.
+    server = createServer((request, response) => {
+      if (request.url?.startsWith("/documents/partial")) {
+        response.writeHead(200, { "Content-Length": 100 });
+        response.write("first bytes");
+      }
+    });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const config: Record<string, unknown> = {
       MINIO_ENDPOINT: "127.0.0.1",
@@ -38,5 +43,7 @@ describe("ObjectStorageService", () => {
     await expect(storage.objectExists("key")).rejects.toThrow();
     await expect(storage.uploadBuffer("key", Buffer.from("x"), "text/plain")).rejects.toThrow();
     await expect(storage.deleteObject("key")).rejects.toThrow();
+    await expect(storage.downloadToBuffer("key")).rejects.toThrow();
+    await expect(storage.downloadToBuffer("partial")).rejects.toThrow();
   }, 5_000);
 });

@@ -15,6 +15,7 @@ import { createWriteStream } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { basename, join } from "path";
+import { addAbortSignal, type Readable } from "stream";
 import { pipeline } from "stream/promises";
 
 import { AppConfigService } from "../config/app-config.service";
@@ -25,7 +26,7 @@ import { AppConfigService } from "../config/app-config.service";
  */
 const CONNECT_TIMEOUT_MS = 5_000;
 const METADATA_TIMEOUT_MS = 10_000;
-const UPLOAD_TIMEOUT_MS = 120_000;
+const TRANSFER_TIMEOUT_MS = 120_000;
 
 @Injectable()
 export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
@@ -70,7 +71,7 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
         Body: buffer,
         ContentType: contentType,
       }),
-      { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
+      { abortSignal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) },
     );
 
     return key;
@@ -101,12 +102,13 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async getObjectStream(key: string) {
+  async getObjectStream(key: string, abortSignal?: AbortSignal) {
     const result = await this.client.send(
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: key,
       }),
+      { abortSignal },
     );
 
     return result.Body;
@@ -127,7 +129,8 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
 
   /** Null only when the object does not exist; every other failure throws. */
   async downloadToBuffer(key: string): Promise<Buffer | null> {
-    const stream = await this.getObjectStream(key).catch((error: unknown) => {
+    const deadline = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
+    const stream = await this.getObjectStream(key, deadline).catch((error: unknown) => {
       if (error instanceof NoSuchKey) {
         return null;
       }
@@ -138,7 +141,8 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
     }
 
     const chunks: Buffer[] = [];
-    for await (const chunk of stream as AsyncIterable<Buffer | string>) {
+    // The SDK's own signal only guarantees to cover the request, not the body.
+    for await (const chunk of addAbortSignal(deadline, stream as Readable)) {
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk));
     }
 
