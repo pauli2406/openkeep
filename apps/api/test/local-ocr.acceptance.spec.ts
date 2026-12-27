@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "fs/promises";
+import { mkdtemp, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -53,6 +53,43 @@ describe.skipIf(!shouldRun)("LocalOcrProvider acceptance", () => {
     expect(result.searchablePdfPath).toBeTruthy();
   });
 
+  it("reads every page of a PDF that mixes digital, scanned and blank pages", async () => {
+    const digitalPath = join(directory, "digital.pdf");
+    const imagePath = join(directory, "mixed-scan.png");
+    const scanPath = join(directory, "mixed-scan.pdf");
+    const mixedPath = join(directory, "mixed.pdf");
+
+    await createDigitalPdf(digitalPath, [
+      [
+        [60, 780, "Musterwerke GmbH"],
+        [60, 540, "Gesamtbetrag"],
+        [480, 540, "1234,56 EUR"],
+      ],
+      [[60, 780, "Second digital page"]],
+      [],
+    ]);
+    await createAnnotatedImage(imagePath, "Invoice Number: SCAN-3\nAmount Due: EUR 42,50");
+    await runImagemagick([imagePath, "-density", "150", scanPath]);
+    await exec("pdfunite", [digitalPath, scanPath, digitalPath, mixedPath]);
+
+    const result = await provider.parse({
+      filePath: mixedPath,
+      filename: "mixed.pdf",
+      mimeType: "application/pdf",
+    });
+
+    const pageTexts = result.pages.map((page) => page.lines.map((line) => line.text).join("\n"));
+    expect(result.pages.map((page) => page.pageNumber)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(pageTexts[0]).toBe("Musterwerke GmbH\nGesamtbetrag 1234,56 EUR");
+    expect(pageTexts[1]).toBe("Second digital page");
+    expect(pageTexts[2]).toBe("");
+    expect(pageTexts[3]).toContain("SCAN-3");
+    expect(pageTexts[4]).toBe(pageTexts[0]);
+    expect(pageTexts[5]).toBe(pageTexts[1]);
+    expect(result.text).not.toContain("OCR skipped");
+    expect(result.searchablePdfPath).toBeTruthy();
+  });
+
   it("handles multi-page TIFF normalization", async () => {
     const pageOne = join(directory, "tiff-page-1.png");
     const pageTwo = join(directory, "tiff-page-2.png");
@@ -89,6 +126,19 @@ describe.skipIf(!shouldRun)("LocalOcrProvider acceptance", () => {
     expect(result.parseStrategy).toBe("heif-to-png");
   });
 });
+
+const createDigitalPdf = async (
+  outputPath: string,
+  pages: Array<Array<[x: number, y: number, text: string]>>,
+) => {
+  const sourcePath = `${outputPath}.ps`;
+  const body = pages.map(
+    (texts) =>
+      `${texts.map(([x, y, text]) => `${x} ${y} moveto (${text}) show`).join("\n")}\nshowpage`,
+  );
+  await writeFile(sourcePath, `%!PS\n/Helvetica 12 selectfont\n${body.join("\n")}\n`);
+  await exec("gs", ["-q", "-dBATCH", "-dNOPAUSE", "-sPAPERSIZE=a4", "-sDEVICE=pdfwrite", "-o", outputPath, sourcePath]);
+};
 
 const createAnnotatedImage = async (outputPath: string, text: string) => {
   await runImagemagick([

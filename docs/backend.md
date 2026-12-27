@@ -36,7 +36,7 @@ flowchart TD
     ParseRegistry --> Mistral["Mistral OCR"]
 
     Local --> Ocrmypdf["ocrmypdf"]
-    Local --> Poppler["pdftoppm"]
+    Local --> Poppler["pdftotext / pdftoppm"]
     Local --> Tesseract["tesseract TSV OCR"]
     Local --> ImageMagick["ImageMagick"]
 
@@ -109,7 +109,7 @@ flowchart TD
 ## Parse Details
 
 - Text uploads bypass OCR and are parsed directly.
-- `local-ocr` uses `ocrmypdf` first for PDFs and falls back to Poppler plus `tesseract` when needed.
+- `local-ocr` uses `ocrmypdf` first for PDFs and falls back to Poppler plus `tesseract` when needed. `ocrmypdf` only OCRs pages without text; the text of all other pages comes from the PDF itself through Poppler's `pdftotext`. Blank pages are kept, so page numbers match the PDF.
 - `local-ocr` normalizes TIFF and HEIC/HEIF files to per-page PNGs with ImageMagick and then OCRs them with `tesseract`.
 - `local-ocr` OCRs JPEG, PNG, and WebP files directly.
 - Cloud adapters map provider-native output into the same normalized parse model:
