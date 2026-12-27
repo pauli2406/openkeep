@@ -30,8 +30,8 @@ function persist(theme: Theme) {
 /**
  * Drives the `data-theme` attribute the token layer keys off.
  *
- * The initial value is also applied by an inline script in index.html so the
- * page never paints light before React mounts; this hook stays in sync with it.
+ * The initial value is also applied by /theme-bootstrap.js so the page never
+ * paints light before React mounts; this hook stays in sync with it.
  */
 export function useTheme() {
   const [theme, setThemeState] = useState<Theme>(() => {

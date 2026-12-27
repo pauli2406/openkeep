@@ -241,10 +241,6 @@ export class ChatToolsService {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // search_documents
-  // ---------------------------------------------------------------------------
-
   private async searchDocuments(
     args: SearchDocumentsArgs,
     principal: AuthenticatedPrincipal,
@@ -290,10 +286,6 @@ export class ChatToolsService {
       tags: document.tags.map((tag) => tag.name),
     };
   }
-
-  // ---------------------------------------------------------------------------
-  // aggregate_documents
-  // ---------------------------------------------------------------------------
 
   private async aggregateDocuments(
     args: AggregateDocumentsArgs,
@@ -372,10 +364,6 @@ export class ChatToolsService {
     };
   }
 
-  // ---------------------------------------------------------------------------
-  // semantic_search
-  // ---------------------------------------------------------------------------
-
   private async semanticSearch(
     args: Record<string, unknown>,
     principal: AuthenticatedPrincipal,
@@ -405,10 +393,6 @@ export class ChatToolsService {
     // excerpt indices are global across all semantic_search calls of one turn.
     return { resultForModel: null, semanticResults: results.items };
   }
-
-  // ---------------------------------------------------------------------------
-  // list_taxonomies
-  // ---------------------------------------------------------------------------
 
   private async listTaxonomies(
     args: Record<string, unknown>,
@@ -465,10 +449,6 @@ export class ChatToolsService {
     return { resultForModel: { kind, entries: result.rows } };
   }
 
-  // ---------------------------------------------------------------------------
-  // Taxonomy summary for the system prompt
-  // ---------------------------------------------------------------------------
-
   /** Compact archive overview injected into the system prompt (types are few; tags capped). */
   async getTaxonomySummary(
     userId: string,
@@ -505,10 +485,6 @@ export class ChatToolsService {
       categories: categoriesResult.rows.map((row) => row.name),
     };
   }
-
-  // ---------------------------------------------------------------------------
-  // Name → id resolution
-  // ---------------------------------------------------------------------------
 
   private async resolveFilters(
     args: SearchDocumentsArgs | AggregateDocumentsArgs,

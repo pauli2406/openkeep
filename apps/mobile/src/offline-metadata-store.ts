@@ -115,8 +115,7 @@ const PRE_VERSIONING_SHAPE = 1;
 /**
  * Ordered forward steps, one per version. Each `apply` upgrades a database at
  * `to - 1` to `to`, and may add columns and backfill them from `document_json`,
- * which holds the whole document. The chain is empty while the current version
- * is also the oldest; #208 adds the first real step.
+ * which holds the whole document.
  */
 export type OfflineCacheMigration = {
   to: number;
@@ -354,8 +353,7 @@ export async function migrateOfflineCache(
   {
     migrations = OFFLINE_CACHE_MIGRATIONS,
     // Always the current version in the app. Tests set it so the chain's
-    // behaviour — order, and which steps are skipped — can be exercised while
-    // the shipped chain is still empty.
+    // behaviour — order, and which steps are skipped — can be exercised.
     targetVersion = OFFLINE_CACHE_SCHEMA_VERSION,
   }: { migrations?: OfflineCacheMigration[]; targetVersion?: number } = {},
 ) {
@@ -790,8 +788,8 @@ export function createOfflineMetadataStore({
    * reports the files the caller has to delete. `last_viewed_at` is the signal
    * the schema has always recorded and never used; this is what it is for.
    *
-   * Only file bytes count against the limit — row JSON is small, and a limit
-   * that evicted metadata would lose the ability to list what was cached.
+   * Only file bytes count against the limit — row JSON is small — but evicting a
+   * document drops its row too.
    */
   async function enforceLimit() {
     const db = await getDb();

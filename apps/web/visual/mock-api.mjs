@@ -9,12 +9,12 @@
  *
  * So: no database, no clock, no randomness. Every response below is a literal.
  * Dates are fixed and chosen to sit either side of the frozen "today" the
- * browser is given in `freeze-time.mjs`, so relative labels ("3 days overdue")
+ * browser is given in `screens.visual.ts`, so relative labels ("3 days overdue")
  * are stable too.
  */
 import { createServer } from "node:http";
 
-/** The instant the browser's clock is pinned to. Keep in sync with freeze-time. */
+/** The instant the browser's clock is pinned to. Keep in sync with screens.visual.ts. */
 export const FROZEN_NOW = "2026-03-20T09:00:00.000Z";
 
 const USER = {

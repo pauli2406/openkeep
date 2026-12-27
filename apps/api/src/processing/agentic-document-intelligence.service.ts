@@ -1241,8 +1241,7 @@ export class AgenticDocumentIntelligenceService {
    * The annotation request carries no language preference, so its title/summary
    * come back in the document's language. Accept them only when that matches the
    * configured processing language; otherwise the LLM path runs and states the
-   * target language explicitly. An unknown document language is treated as a
-   * match (there is nothing better to compare against).
+   * target language explicitly.
    */
   private annotationMatchesPreferredLanguage(input: MetadataExtractionInput): boolean {
     const documentLanguage = input.parsed.language?.slice(0, 2).toLowerCase();

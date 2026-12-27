@@ -1,11 +1,6 @@
 /**
  * Returning to live data without a relaunch.
  *
- * `revalidateSession` was defined, exported on the context, and called from
- * nowhere — the only other reference in the repo was a visual-test stub. So a
- * session opened with "Open the offline copy" had no way out: no poll, no retry,
- * every refetch interval disabled. Relaunching the app was the only escape.
- *
  * These tests are about the rules, not the wiring: each probe outcome keeps the
  * meaning the session-restore path already gives it.
  */

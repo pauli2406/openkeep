@@ -83,10 +83,6 @@ function fill(template: string, values: Record<string, string | number>) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Suggestion generation
-// ---------------------------------------------------------------------------
-
 function generateSuggestions(
   facets: ExplorerFacets | undefined,
   insights: DashboardInsightsResponse | undefined,
@@ -146,10 +142,6 @@ function generateSuggestions(
   return suggestions.slice(0, 5);
 }
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 type OmnibarScreen =
   | "idle"
   | "zero-state"
@@ -187,10 +179,6 @@ interface TextBlock {
   text: string;
 }
 
-// ---------------------------------------------------------------------------
-// Main Omnibar
-// ---------------------------------------------------------------------------
-
 /** Fired by the top bar's search field; the Omnibar keeps owning its state. */
 export const OMNIBAR_OPEN_EVENT = "openkeep:omnibar-open";
 
@@ -215,7 +203,6 @@ export function Omnibar() {
 
   const isOpen = screen !== "idle";
 
-  // Data for zero state suggestions
   const facetsQuery = useQuery({
     queryKey: ["explorer", "facets"],
     // Wrapped: fetchExplorerFacets now takes an optional search, and a bare
@@ -236,8 +223,6 @@ export function Omnibar() {
     () => generateSuggestions(facetsQuery.data, insightsQuery.data, t),
     [facetsQuery.data, insightsQuery.data, t],
   );
-
-  // ─── Open / Close ───
 
   const open = useCallback(() => {
     restoreFocusRef.current =
@@ -268,8 +253,6 @@ export function Omnibar() {
       close();
     }
   }, [screen, answerStream, close]);
-
-  // ─── Submit query ───
 
   const submitQuery = useCallback(
     (q: string) => {
@@ -402,8 +385,6 @@ export function Omnibar() {
     setSelectedIndex(0);
   }, [query, screen]);
 
-  // ─── Open citation preview ───
-
   const openCitation = useCallback((target: CitationTarget) => {
     setCitation(target);
     setScreen("citation-preview");
@@ -420,13 +401,10 @@ export function Omnibar() {
     }
   }, [screen, answerStream.status]);
 
-  // ─── Keyboard shortcuts ───
-
   // Escape steps back through the dialog's onEscapeKeyDown below, so that an
   // open citation hover card takes the key first.
   useEffect(() => {
     function handleKeyDown(e: globalThis.KeyboardEvent) {
-      // Cmd+K / Ctrl+K to toggle
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         if (isOpen) {
@@ -446,8 +424,6 @@ export function Omnibar() {
     window.addEventListener(OMNIBAR_OPEN_EVENT, open);
     return () => window.removeEventListener(OMNIBAR_OPEN_EVENT, open);
   }, [open]);
-
-  // ─── Input key handler ───
 
   const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // cmdk also binds these on its root. Selection is driven from here, and
@@ -657,9 +633,7 @@ export function Omnibar() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Palette (zero state + type-ahead)
-// ---------------------------------------------------------------------------
+// Palette: zero state and type-ahead
 
 export type PaletteRow = {
   id: string;
@@ -749,10 +723,6 @@ function Palette({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Results Pane
-// ---------------------------------------------------------------------------
-
 function ResultsPane({
   query,
   answerStream,
@@ -774,7 +744,6 @@ function ResultsPane({
   const { status, answerText, citations, toolStatus, lowConfidence } = answerStream;
   const isStreaming = status === "searching" || status === "streaming";
 
-  // Generate follow-up suggestions from context
   const followUps = useMemo(() => {
     if (status !== "done" || searchResults.length === 0) return [];
     const items: string[] = [];
@@ -963,10 +932,6 @@ function ResultsPane({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Citation Preview (Split Pane)
-// ---------------------------------------------------------------------------
-
 function CitationPreviewPane({
   citation,
   answerStream,
@@ -982,7 +947,6 @@ function CitationPreviewPane({
 }) {
   const { t, language } = useI18n();
 
-  // Fetch document detail
   const documentQuery = useQuery({
     queryKey: ["document", citation.documentId],
     queryFn: async () => {
@@ -1002,7 +966,6 @@ function CitationPreviewPane({
     },
   });
 
-  // Fetch document text blocks
   const textQuery = useQuery({
     queryKey: ["document-text", citation.documentId],
     queryFn: async () => {
@@ -1017,7 +980,6 @@ function CitationPreviewPane({
 
   const doc = documentQuery.data;
   const blocks = textQuery.data?.blocks ?? [];
-  // Group blocks by page
   const pages = useMemo(() => {
     const pageMap = new Map<number, TextBlock[]>();
     for (const block of blocks) {
@@ -1033,7 +995,6 @@ function CitationPreviewPane({
       }));
   }, [blocks]);
 
-  // Find the page containing the cited text
   const citedPage = useMemo(() => {
     if (citation.pageFrom) return citation.pageFrom;
     if (!citation.quote) return null;
@@ -1046,7 +1007,6 @@ function CitationPreviewPane({
     return null;
   }, [citation, pages]);
 
-  // Scroll to cited page
   const docViewerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (citedPage !== null && docViewerRef.current) {
@@ -1230,7 +1190,6 @@ function CitationPreviewPane({
                   </p>
                   <div className="flex flex-col gap-0.5 rounded-lg border border-paper-border bg-paper p-4 text-paper-foreground shadow-card sm:p-6">
                     {page.blocks.map((block, bi) => {
-                      // Highlight the block if it matches the cited quote
                       const isHighlighted =
                         citation.quote &&
                         citation.pageFrom === page.page &&

@@ -117,10 +117,6 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-// Squirrel.Windows relaunches the app with install/update/uninstall flags to
-// manage shortcuts; those invocations must do nothing but exit. Bundled by
-// Vite — the packaged app ships no node_modules to require from.
-
 app.enableSandbox();
 
 const isSmokeTest = process.argv.includes("--smoke-test");

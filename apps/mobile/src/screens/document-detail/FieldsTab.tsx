@@ -475,7 +475,6 @@ export function FieldsTab({
           )}
         </FieldRow>
 
-        {/* Tags */}
         <View ref={tagBlockRef} style={[styles.tags, isDirty("tagIds") ? styles.rowDirty : null]}>
           <View style={styles.tagsHead}>
             <Text style={styles.tagsLabel}>{t("documentDetail.tags")}</Text>

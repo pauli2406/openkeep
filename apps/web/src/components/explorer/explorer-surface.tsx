@@ -129,9 +129,9 @@ export function ExplorerSurface({
   }, [activeView]);
 
   const facetsQuery = useQuery({
-    // The search is part of the key: counts now depend on it, and the
-    // unfiltered callers (omnibar, taxonomy) keep the bare key so the two
-    // do not overwrite each other in the cache.
+    // The search is part of the key: counts depend on it, and the unfiltered
+    // caller (taxonomy) keeps the bare key so the two do not overwrite each
+    // other in the cache.
     queryKey: ["documents", "facets", search],
     queryFn: () => fetchExplorerFacets(search),
     // Every filter change is a new key. Holding the last counts keeps the sidebar

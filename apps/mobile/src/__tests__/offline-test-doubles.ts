@@ -7,9 +7,8 @@
  * `expo-sqlite` — hence the thin adapter.
  *
  * `createTestFileSystem` is an in-memory stand-in for `expo-file-system`, which
- * has no Node equivalent. What it verifies is the cache's own flow — temporary
- * name then move, byte accounting, concurrent-download collapsing — not the
- * platform's file API.
+ * has no Node equivalent. What it verifies is the cache's own flow — byte
+ * accounting, concurrent-download collapsing — not the platform's file API.
  */
 import { DatabaseSync } from "node:sqlite";
 import type { ArchiveDocument } from "../lib";

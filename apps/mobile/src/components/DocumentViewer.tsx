@@ -21,10 +21,6 @@ import { fonts, text } from "../typography";
 import { IconTile, Skeleton } from "./layout";
 import { Button, EmptyState } from "./ui";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 type ViewerProps = {
   /** Authenticated fetch function from auth context. */
   authFetch: (path: string, init?: RequestInit) => Promise<Response>;
@@ -65,10 +61,6 @@ type FileState =
   | { status: "loading" }
   | { status: "ready"; uri: string }
   | { status: "error"; message: string };
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const SUPPORTED_IMAGE_TYPES = [
   "image/jpeg",
@@ -134,10 +126,6 @@ export function openInNativeViewer(uri: string, displayName: string) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// PDF Loading Progress Indicator
-// ---------------------------------------------------------------------------
-
 function PdfProgressBar({ progress }: { progress: number }) {
   const progressStyles = useProgressStyles();
   const pct = Math.max(0, Math.min(1, progress));
@@ -177,10 +165,6 @@ const useProgressStyles = createThemedStyles((c) => ({
   },
 }));
 
-// ---------------------------------------------------------------------------
-// Page Navigation Bar
-// ---------------------------------------------------------------------------
-
 function PageNavigator({
   currentPage,
   totalPages,
@@ -205,7 +189,6 @@ function PageNavigator({
 
   return (
     <View style={navStyles.container}>
-      {/* Prev */}
       <Pressable
         onPress={onPrev}
         disabled={isFirst}
@@ -223,14 +206,12 @@ function PageNavigator({
         />
       </Pressable>
 
-      {/* Page indicator */}
       <View style={navStyles.pageInfo}>
         <Text style={navStyles.pageText}>
           {`${pageLabel} ${currentPage} ${ofLabel} ${totalPages}`}
         </Text>
       </View>
 
-      {/* Next */}
       <Pressable
         onPress={onNext}
         disabled={isLast}
@@ -248,7 +229,6 @@ function PageNavigator({
         />
       </Pressable>
 
-      {/* Fullscreen button */}
       <Pressable
         onPress={onOpenFullscreen}
         style={({ pressed }) => [
@@ -306,10 +286,6 @@ const useNavStyles = createThemedStyles((c) => ({
     marginLeft: 4,
   },
 }));
-
-// ---------------------------------------------------------------------------
-// Main Component
-// ---------------------------------------------------------------------------
 
 export function DocumentViewer({
   authFetch,
@@ -836,7 +812,6 @@ export function DocumentViewer({
           />
         </View>
 
-        {/* Page navigation bar */}
         {totalPages > 0 && (
           <PageNavigator
             currentPage={currentPage}
@@ -905,10 +880,6 @@ export function DocumentViewer({
 
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
 
 const useStyles = createThemedStyles((c) => ({
   paperSheet: {

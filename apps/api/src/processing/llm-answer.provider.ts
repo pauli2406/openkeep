@@ -188,7 +188,6 @@ export class LlmAnswerProvider implements AnswerProvider {
     const minScore =
       this.configService?.get("ANSWER_MIN_CHUNK_SCORE") ?? DEFAULT_ANSWER_MIN_CHUNK_SCORE;
 
-    // Collect all chunks across all results with their parent document info
     const allChunks: Array<{
       chunk: SemanticSearchResult["matchedChunks"][number];
       document: SemanticSearchResult["document"];
@@ -200,7 +199,6 @@ export class LlmAnswerProvider implements AnswerProvider {
       }
     }
 
-    // Sort by score descending
     allChunks.sort((a, b) => b.chunk.score - a.chunk.score);
 
     // Apply the threshold. A near-miss (best score within the margin below the

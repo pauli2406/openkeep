@@ -10,7 +10,6 @@ import { createThemedStyles, radii, useColors } from "../../theme";
 import { text } from "../../typography";
 import { SearchField } from "./parts";
 
-/** One choice in a picker sheet. */
 function PickerRow({
   label,
   selected,

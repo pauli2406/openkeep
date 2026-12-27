@@ -1,11 +1,11 @@
 /**
- * The file half of the offline copy: downloading a document's bytes, writing
- * them where the viewer can open them, and cleaning up after itself.
+ * The file half of the offline copy: downloading a document's bytes and cleaning
+ * up after itself.
  *
  * It reaches the device through an injected `OfflineFileSystem` rather than
  * `expo-file-system` directly, so the download flow — preferring the searchable
- * PDF, writing to a temporary name before moving into place, collapsing
- * concurrent downloads of the same document — is testable without a device.
+ * PDF, collapsing concurrent downloads of the same document — is testable
+ * without a device.
  */
 import * as FileSystem from "expo-file-system/legacy";
 import { Buffer } from "buffer";

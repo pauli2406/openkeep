@@ -20,10 +20,6 @@ const EXTENSIONS = [".ts", ".tsx", ".css", ".js", ".jsx"];
 const ALLOWED = new Set(["apps/web/src/theme.css"]);
 
 const HEX = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
-/**
- * A hex-only check let seven `rgba(255,255,255,…)` card surfaces through the
- * #108 audit, so the functional notations are checked too.
- */
 const FUNCTIONAL = /\b(?:rgba?|hsla?|oklch|oklab)\s*\(/;
 /**
  * Gradient stops and shadow tints are effects rather than palette entries, and

@@ -906,9 +906,7 @@ export async function saveDownloadToFile(response: Response, filename: string) {
  * the wrong document. The legacy [Document: "Title", Page: N] format stays
  * supported for one release (exact/substring title matches only).
  *
- * Kept as a local copy: the mobile app deliberately has no workspace package
- * dependencies (see mobile-offline-sync docs), so it cannot import the shared
- * SDK helper.
+ * A hand-kept copy of the SDK's `linkifyAnswerCitations`: change both together.
  */
 export function linkifyCitations(
   text: string,

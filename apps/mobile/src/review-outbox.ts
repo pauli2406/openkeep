@@ -114,8 +114,8 @@ export function createReviewOutbox({
    * screen uses, so the server sees no difference between this and a window that
    * closed normally.
    *
-   * A confirm from another scope, or one older than the TTL, is dropped rather
-   * than sent: the document is still in the review queue either way.
+   * A confirm from another scope is kept but not sent, and one older than the TTL
+   * is dropped: the document is still in the review queue either way.
    */
   async function flush({
     scope,

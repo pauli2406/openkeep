@@ -359,10 +359,8 @@ export class LlmService {
   }
 
   /**
-   * The single source of truth for chat-provider ordering: the pinned
-   * ACTIVE_CHAT_PROVIDER first (when set), then the remaining providers as
-   * failover candidates. Callers that previously hardcoded their own orders
-   * (agentic pipeline, correspondent resolution) derive from this instead.
+   * Chat-provider order: the pinned ACTIVE_CHAT_PROVIDER first (when set), then
+   * the remaining providers as failover candidates.
    */
   getDefaultProviderOrder(): LlmProviderId[] {
     const base: LlmProviderId[] = ["openai", "gemini", "mistral"];
@@ -412,10 +410,6 @@ export class LlmService {
         }
       : null;
   }
-
-  // ---------------------------------------------------------------------------
-  // OpenAI – Non-streaming
-  // ---------------------------------------------------------------------------
 
   private async completeOpenAi(
     config: LlmProviderConfig,
@@ -549,10 +543,6 @@ export class LlmService {
     };
     return this.extractChatCompletionText(result.choices?.[0]?.message?.content);
   }
-
-  // ---------------------------------------------------------------------------
-  // OpenAI – Streaming
-  // ---------------------------------------------------------------------------
 
   private async *streamOpenAi(
     config: LlmProviderConfig,
@@ -777,10 +767,6 @@ export class LlmService {
     yield this.terminalChunk(toolCalls);
   }
 
-  // ---------------------------------------------------------------------------
-  // Gemini – Non-streaming
-  // ---------------------------------------------------------------------------
-
   private async completeGemini(
     config: LlmProviderConfig,
     options: LlmCompletionOptions,
@@ -841,10 +827,6 @@ export class LlmService {
         .trim() ?? null
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Gemini – Streaming
-  // ---------------------------------------------------------------------------
 
   private async *streamGemini(
     config: LlmProviderConfig,

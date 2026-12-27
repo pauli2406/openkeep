@@ -104,7 +104,6 @@ function persistConversations(conversations: Conversation[]) {
   }
 }
 
-/** One source pill per document instead of one per retrieved chunk. */
 function relativeAge(at: number, language: string): string {
   const days = Math.round((Date.now() - at) / 86_400_000);
   if (days < 1) return language === "de" ? "jetzt" : "now";

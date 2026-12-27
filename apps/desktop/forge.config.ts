@@ -21,9 +21,9 @@ import { MACOS_DOCUMENT_TYPES } from "./src/main/file-associations";
  * macOS: OPENKEEP_MAC_SIGNING=1 enables signing with the keychain identity;
  * notarization additionally needs either an App Store Connect API key
  * (APPLE_API_KEY_PATH, APPLE_API_KEY_ID, APPLE_API_ISSUER) or an Apple ID
- * (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID). Windows: OPENKEEP_WIN_SIGNING=1 enables Squirrel signing via
- * WINDOWS_SIGN_PARAMS (a complete signtool parameter string, including a
- * timestamp server).
+ * (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID). Windows:
+ * OPENKEEP_WIN_SIGNING=1 signs the MSI via WINDOWS_SIGN_PARAMS (a complete
+ * signtool parameter string, including a timestamp server).
  */
 const macSigningEnabled = process.env.OPENKEEP_MAC_SIGNING === "1";
 

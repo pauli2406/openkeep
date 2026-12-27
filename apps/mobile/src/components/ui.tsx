@@ -64,8 +64,8 @@ export function FullScreenModal({
 import { text } from "../typography";
 
 /**
- * A screen is an app bar plus a body. The bar is 46pt with the title on the
- * left and actions on the right; the giant title block is gone.
+ * A screen is an app bar plus a body. The bar has the title on the left and
+ * actions on the right.
  *
  * `padded` is for screens whose body is cards or a form. Row lists run
  * edge to edge and pass `padded={false}`.
@@ -319,7 +319,7 @@ export function Row({
   /** Enters selection mode in the documents list. */
   onLongPress?: () => void;
   selected?: boolean;
-  /** 56 is the default; the design uses 50 for settings and 66 for Today. */
+  /** 56 is the default. */
   minHeight?: number;
   /** The meta line is a size or a count, so set it in mono. */
   metaMono?: boolean;

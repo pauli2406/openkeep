@@ -175,8 +175,6 @@ describe("the migration chain", () => {
   });
 
   it("adds a column and backfills it from the cached document", async () => {
-    // The shape of the step #208 will ship: add a column, populate it from
-    // `document_json`, and leave the cache readable.
     const db = createTestDatabase();
     const document = await seedExistingInstall(db);
     // A column the shipped schema does not have, so this exercises the step

@@ -1,7 +1,6 @@
 /**
- * The modules with no browser implementation, stubbed for the visual build: the
- * PDF view, the OS scanner, the file viewer, blob storage, SQLite. Each one is
- * behind a screen area the screenshots do not claim to cover — a real PDF page
+ * The PDF view, stubbed for the visual build because it has no browser
+ * implementation. The screenshots do not claim to cover it — a real PDF page
  * renders in the native viewer, not here.
  */
 import { View, type StyleProp, type ViewStyle } from "react-native";

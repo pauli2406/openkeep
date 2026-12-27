@@ -100,7 +100,7 @@ const SCREENS: Screen[] = [
   },
   {
     name: "document-detail",
-    // `?settled=1` stops the list polling: a list that re-renders every two seconds
+    // `?settled=1` stops the list polling: a list that re-renders every four seconds
     // never satisfies Playwright's "stable" check for a click.
     search: "?settled=1",
     ready: "Why it needs review",

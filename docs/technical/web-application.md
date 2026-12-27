@@ -68,7 +68,7 @@ Color lives entirely in `apps/web/src/theme.css`: `:root` carries the light valu
 and `[data-theme="dark"]` overrides them. `index.css` exposes them to Tailwind, so
 components never name a color directly. See [Web Design System](./web-design-system.md).
 
-`data-theme` is set on `<html>`. An inline script in `index.html` applies it
+`data-theme` is set on `<html>`. `/theme-bootstrap.js` applies it
 before first paint — reading `localStorage["openkeep.theme"]`, falling back to
 `prefers-color-scheme` — so a dark user never sees a light flash. `useTheme`
 (`src/hooks/use-theme.ts`) keeps React in sync, persists an explicit choice, and

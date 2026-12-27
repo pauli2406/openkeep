@@ -243,7 +243,7 @@ going wrong:
 | `review-outbox` | a confirm held for the undo window survives a kill: written down before the window opens, replayed once on the next launch, kept when the send fails, refused for another account, and dropped once too old to be meaningful |
 | `review-undo` | confirming a review is held for the undo window and sent once; taking it back sends nothing at all |
 | `offline-store` | the offline mirror's real SQL: what a cached document reads back as, the status/review/correspondent filters, the search-text match, cache accounting, and the derived dashboard and facets |
-| `offline-file-cache` | which endpoint a document's bytes come from, the write-to-temporary-then-move flow, byte accounting, and two viewers collapsing into one download |
+| `offline-file-cache` | which endpoint a document's bytes come from, byte accounting, and two viewers collapsing into one download |
 | `offline-cache-migration` | the cache schema version: adopting a pre-versioning database, running each step once in version order, and discarding a shape this build cannot read |
 | `offline-encryption` | that the copy is **ciphertext at rest**: the same store code driven through a real SQLCipher driver, then the raw file read back for the title, the recognised text and the document bytes — in UTF-8 and UTF-16 — plus the file header, and that neither a wrong key nor no key can read it |
 | `offline-surfaces` | dates in the offline derivations: due today is not overdue at any hour, day counts survive a daylight-saving change, a document keeps its own local year and month, and the latest document is compared as a date |

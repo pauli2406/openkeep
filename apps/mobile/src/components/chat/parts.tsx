@@ -34,7 +34,7 @@ export function AssistantRow({ children }: { children: ReactNode }) {
   );
 }
 
-/** One line of the progress trace. `running` says the step is still going. */
+/** One line of the progress trace. */
 export function TraceLine({
   icon,
   label,

@@ -14,8 +14,6 @@ import { cn } from "@/lib/utils";
 import { SegmentedControl } from "./shared";
 
 type GroupsViewProps = {
-  /** Counts narrow with the sidebar since #73; the dominant type comes from
-   *  the same filtered set since #74. */
   facets: ExplorerFacets | undefined;
   loading?: boolean;
   selectedCorrespondentIds: string[];

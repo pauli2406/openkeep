@@ -38,9 +38,9 @@ export const processingJobStatuses = ["queued", "running", "completed", "failed"
 
 // --- Offline document cache ---
 //
-// Shared vocabulary for client-side offline caches. The mobile app keeps a
-// hand-copied equivalent (it deliberately has no workspace dependencies); the
-// desktop cache reads these directly so both clients describe the same thing.
+// Shared vocabulary for client-side offline caches. The mobile app does not
+// depend on this package and keeps a hand-copied equivalent; the desktop cache
+// reads these directly so both clients describe the same thing.
 
 /**
  * What an offline cache can say about itself. `lastCachedAt` is the newest

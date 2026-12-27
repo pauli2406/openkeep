@@ -239,9 +239,9 @@ jobs:
         run: echo "OPENKEEP_WIN_SIGNING=1" >> "$GITHUB_ENV"
 
       # The Electron binary comes from GitHub releases, ~100 MB per leg, and that
-      # download has no retry of its own. One dropped connection would fail a
-      # leg, and `fail-fast` then abandons the whole release — so it is cached,
-      # and the packaging step gets more than one chance.
+      # download has no retry of its own. One dropped connection would fail a leg
+      # and with it the release, so it is cached and packaging gets more than one
+      # chance.
       - name: Cache the Electron download
         uses: actions/cache@v4
         with:

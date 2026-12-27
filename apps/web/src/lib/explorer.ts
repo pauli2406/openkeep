@@ -162,9 +162,7 @@ function setParam(
   }
 
   if (Array.isArray(value)) {
-    // Repeated keys, which the API's CSV preprocess also accepts. Until #76
-    // was fixed a lone value had to be sent twice, because a single value
-    // arrived as a string and blew up in Postgres; that is no longer needed.
+    // Repeated keys, which the API's CSV preprocess also accepts.
     for (const item of value) {
       if (item === undefined || item === null || item === "") continue;
       params.append(key, String(item));

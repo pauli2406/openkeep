@@ -776,8 +776,6 @@ export function TaxonomyManagementSection() {
             </div>
           ) : null}
 
-          {/* A failed create, rename, merge or delete used to leave no trace at
-              all — the list simply did not change. */}
           {mutationError && !rowDialog && !bulkDeleteIds ? (
             <div className="border-b px-4 py-2.5">
               <RetryAlert

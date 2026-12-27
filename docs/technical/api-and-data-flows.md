@@ -139,7 +139,7 @@ Citations:
   (exact/substring title matches only)
 - web clients share one SSE line parser and the citation linkifier via `@openkeep/sdk`
   (`createSseParser`, `linkifyAnswerCitations`); the mobile app keeps local copies
-  because it deliberately has no workspace package dependencies
+  because it does not depend on the SDK
 - the omnibar renders document results from the answer stream's `search-results` event
   instead of issuing a second `POST /api/search/semantic` per question
 

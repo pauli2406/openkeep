@@ -1,12 +1,3 @@
-/**
- * The offline store's first tests. Until now nothing exercised this code: the
- * unit suite mocked the module wholesale and the visual suite stubbed SQLite
- * out, so every query, filter, and derived surface was unverified.
- *
- * These characterise what the store does **today**, including where today's
- * behaviour is wrong. Those cases are marked with the story that fixes them, so
- * the fix flips an assertion here instead of arriving untested.
- */
 import type { DocumentHistoryResponse } from "../lib";
 import { createOfflineMetadataStore } from "../offline-metadata-store";
 import {

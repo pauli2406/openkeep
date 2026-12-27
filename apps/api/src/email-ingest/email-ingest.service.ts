@@ -108,8 +108,8 @@ export class EmailIngestService {
    *
    * Crash ordering: the record is written before the message is flagged, and
    * the unique Message-ID index makes the record insert idempotent. A crash
-   * between upload and record means the next poll re-uploads — where the
-   * content-hash dedup resolves to the same document instead of a second one.
+   * between upload and record means the next poll uploads again, which creates
+   * a second document on the same shared file.
    */
   async pollOnce(clientOverride?: MailboxClient): Promise<EmailIngestSummary> {
     if (!clientOverride && !this.configured) {

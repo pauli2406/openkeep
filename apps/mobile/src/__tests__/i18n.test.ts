@@ -4,13 +4,6 @@ import { join } from "path";
 const SRC = join(__dirname, "..");
 const I18N = join(SRC, "i18n.tsx");
 
-/**
- * Read from the source rather than the module, deliberately: a duplicated key in
- * an object literal is silently dropped, so the parsed value can never show it.
- * Both duplicate keys that slipped through during the redesign were caught by
- * the compiler only because the table is `as const`; this catches them in a
- * table that is not.
- */
 function localeBlocks() {
   const source = readFileSync(I18N, "utf8");
   const blocks: Record<string, string[]> = {};

@@ -463,8 +463,6 @@ function ReviewPage() {
 
   const copy = language === "de" ? COPY.de : COPY.en;
 
-  // --- Data (query keys unchanged) ---
-
   const reviewQuery = useQuery({
     queryKey: ["documents", "review", "all"],
     // The screen walks the whole queue with j/k and has no pagination
@@ -579,8 +577,6 @@ function ReviewPage() {
     };
   }, [selected?.id, requestSignal]);
 
-  // --- Mutations (endpoints unchanged) ---
-
   const resolveMutation = useMutation({
     mutationFn: async (documentId: string) => {
       const { error } = await api.POST("/api/documents/{id}/review/resolve", {
@@ -680,8 +676,6 @@ function ReviewPage() {
 
   const actionError =
     updateMutation.error ?? resolveMutation.error ?? requeueMutation.error;
-
-  // --- The keyboard loop the ticket is about ---
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

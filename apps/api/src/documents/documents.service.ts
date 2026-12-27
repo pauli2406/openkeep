@@ -506,8 +506,6 @@ export class DocumentsService {
    * can offer B — but it does narrow the type, tag, year and status counts to
    * A's documents. Without that exception, selecting a value would collapse
    * its own group to a single row.
-   *
-   * Passing no filters reproduces the previous archive-wide behaviour.
    */
   async getBrowseFacets(
     filters: SearchDocumentsRequest["filters"] = {},
@@ -1486,7 +1484,6 @@ export class DocumentsService {
     // Send search results first
     yield `event: search-results\ndata: ${JSON.stringify({ results: results.items })}\n\n`;
 
-    // Stream the LLM answer
     const stream = this.llmAnswerProvider.streamAnswer({
       question: request.query,
       results: results.items,
@@ -1551,7 +1548,6 @@ export class DocumentsService {
     const document = await this.getDocument(documentId);
     const responseLanguage = await this.getUserAiChatLanguage(principal.userId);
 
-    // Check for cached summary (skip if force-regenerating)
     if (!force) {
       const metadata = document.metadata as Record<string, unknown>;
       if (metadata.summary && typeof metadata.summary === "string") {
@@ -1570,7 +1566,6 @@ export class DocumentsService {
       return;
     }
 
-    // Load document text
     const fullText = await this.getDocumentFullText(documentId);
     if (!fullText || fullText.trim().length < 20) {
       yield `event: error\ndata: ${JSON.stringify({ message: "Document has insufficient text for summarization" })}\n\n`;
@@ -1659,7 +1654,6 @@ export class DocumentsService {
       return;
     }
 
-    // Persist summary to metadata
     const now = new Date().toISOString();
     await this.databaseService.pool.query(
       `UPDATE documents SET metadata = jsonb_set(
@@ -1855,7 +1849,6 @@ export class DocumentsService {
       return;
     }
 
-    // Build context prompt
     const contextSections = contextChunks.map((chunk, i) => {
       const pageLabel =
         chunk.pageFrom && chunk.pageTo && chunk.pageFrom !== chunk.pageTo
@@ -2104,10 +2097,6 @@ export class DocumentsService {
       [documentId, userId],
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Helper: get full text for a document
-  // ---------------------------------------------------------------------------
 
   private async getDocumentFullText(documentId: string): Promise<string | null> {
     const result = await this.databaseService.pool.query<{ full_text: string | null }>(
