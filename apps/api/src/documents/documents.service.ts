@@ -62,7 +62,8 @@ import { lookup as lookupMimeType } from "mime-types";
 import type { Readable } from "stream";
 
 import { type AuthenticatedPrincipal } from "../auth/auth.types";
-import { DatabaseService } from "../common/db/database.service";
+import { shareArchive } from "../common/db/archive-lock";
+import { DatabaseService, type DatabaseTransaction } from "../common/db/database.service";
 import { MetricsService } from "../common/metrics/metrics.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
 import { CorrespondentIntelligenceService } from "../explorer/correspondent-intelligence.service";
@@ -78,8 +79,6 @@ import {
   shouldUseFullDocumentContext,
 } from "../processing/relevance.constants";
 import { rankHybridResults } from "../search/semantic-ranking.util";
-
-type DatabaseTransaction = Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0];
 
 interface UploadDocumentInput {
   principal: AuthenticatedPrincipal;
@@ -136,6 +135,9 @@ interface DocumentRow {
     : null;
 }
 
+/** Where the original with this SHA-256 is stored. */
+export const contentKey = (checksum: string): string => `documents/${checksum}`;
+
 /** Document candidates ranked by their nearest chunk distance per query. */
 const VECTOR_CANDIDATE_LIMIT = 200;
 /** Lower bound for keyword candidates when the caller requests a small page. */
@@ -184,18 +186,19 @@ export class DocumentsService {
     const title = input.metadata?.title?.trim() || input.filename;
     const source = input.metadata?.source ?? "upload";
 
-    // One transaction under the checksum lock: the file record becomes visible
-    // only once its bytes are stored, identical uploads wait for each other,
-    // and a storage failure leaves no record behind. An object without a record
-    // (rollback after storing) is harmless; the next upload overwrites it.
+    const file = { checksum, buffer: input.buffer, filename: input.filename, mimeType };
+
+    // Store first, without a database connection, so slow storage cannot use up
+    // the pool. The transaction then only checks that the object is still there.
+    // If it fails, the object stays behind without a record, which is harmless:
+    // its key is the checksum, so the next upload of these bytes picks it up.
+    const recorded = await this.findFileByChecksum(this.databaseService.db, checksum);
+    await this.ensureObject(recorded?.storageKey ?? contentKey(checksum), file);
+
     const { document, duplicateOf } = await this.databaseService.db.transaction(async (tx) => {
+      await shareArchive(tx);
       await this.lockFileChecksum(tx, checksum);
-      const fileRecord = await this.ensureStoredFile(tx, {
-        checksum,
-        buffer: input.buffer,
-        filename: input.filename,
-        mimeType,
-      });
+      const fileRecord = await this.ensureStoredFile(tx, file);
 
       // Any document already pointing at this file record means the same bytes
       // are in the archive. We still create a new document — that is deliberate,
@@ -954,6 +957,7 @@ export class DocumentsService {
     let deleteOriginalFile = false;
 
     await this.databaseService.db.transaction(async (tx) => {
+      await shareArchive(tx);
       await this.lockFileChecksum(tx, target.checksum);
       await tx.delete(documents).where(eq(documents.id, documentId));
 
@@ -970,15 +974,9 @@ export class DocumentsService {
       }
     });
 
-    if (target.searchablePdfStorageKey) {
-      await this.storageService.deleteObject(target.searchablePdfStorageKey).catch(() => undefined);
-    }
-
-    if (deleteOriginalFile) {
-      await this.deleteUnreferencedObject(target.checksum, target.storageKey).catch(
-        () => undefined,
-      );
-    }
+    await this.deleteUnreferencedObjects(target).catch((error: unknown) => {
+      this.logger.warn(`Stored files of document ${documentId} were not removed: ${String(error)}`);
+    });
 
     await this.recordAuditEvent({
       actorUserId: principal.userId,
@@ -2494,60 +2492,88 @@ export class DocumentsService {
     );
   }
 
-  private async ensureStoredFile(
-    tx: DatabaseTransaction,
-    input: { checksum: string; buffer: Buffer; filename: string; mimeType: string },
-  ) {
-    const [existing] = await tx
+  private async findFileByChecksum(
+    db: Pick<DatabaseTransaction, "select">,
+    checksum: string,
+  ): Promise<typeof documentFiles.$inferSelect | undefined> {
+    const [file] = await db
       .select()
       .from(documentFiles)
-      .where(eq(documentFiles.checksum, input.checksum))
+      .where(eq(documentFiles.checksum, checksum))
       .limit(1);
+    return file;
+  }
 
+  private async ensureObject(
+    storageKey: string,
+    file: { buffer: Buffer; mimeType: string },
+  ): Promise<void> {
+    if (!(await this.storageService.objectExists(storageKey))) {
+      await this.storageService.uploadBuffer(storageKey, file.buffer, file.mimeType);
+    }
+  }
+
+  /**
+   * Returns the file record for these bytes and guarantees that its object
+   * exists. That also repairs records left without one by versions that
+   * committed the record before storing.
+   */
+  private async ensureStoredFile(
+    tx: DatabaseTransaction,
+    file: { checksum: string; buffer: Buffer; filename: string; mimeType: string },
+  ) {
+    const existing = await this.findFileByChecksum(tx, file.checksum);
+    const storageKey = existing?.storageKey ?? contentKey(file.checksum);
+    await this.ensureObject(storageKey, file);
     if (existing) {
-      // Versions that committed the record before storing could leave it
-      // without an object. The same bytes are at hand again, so repair it.
-      if (!(await this.storageService.objectExists(existing.storageKey))) {
-        await this.storageService.uploadBuffer(
-          existing.storageKey,
-          input.buffer,
-          existing.mimeType,
-        );
-      }
       return existing;
     }
 
-    const storageKey = `documents/${input.checksum}`;
-    await this.storageService.uploadBuffer(storageKey, input.buffer, input.mimeType);
     const [inserted] = await tx
       .insert(documentFiles)
       .values({
-        checksum: input.checksum,
+        checksum: file.checksum,
         storageKey,
-        originalFilename: input.filename,
-        mimeType: input.mimeType,
-        sizeBytes: input.buffer.length,
+        originalFilename: file.filename,
+        mimeType: file.mimeType,
+        sizeBytes: file.buffer.length,
       })
       .returning();
     return inserted;
   }
 
   /**
-   * Runs after the deletion committed, so a failed commit can never leave a
-   * record without bytes. An upload may have stored them again since then;
-   * its record keeps the object alive.
+   * Runs after a deletion committed, so a failed commit can never leave a
+   * record without bytes. An upload or an import may refer to the objects again
+   * since then; those stay.
    */
-  private async deleteUnreferencedObject(checksum: string, storageKey: string): Promise<void> {
+  private async deleteUnreferencedObjects(target: {
+    checksum: string;
+    storageKey: string;
+    searchablePdfStorageKey: string | null;
+  }): Promise<void> {
     await this.databaseService.db.transaction(async (tx) => {
-      await this.lockFileChecksum(tx, checksum);
+      await shareArchive(tx);
+      await this.lockFileChecksum(tx, target.checksum);
+
+      if (target.searchablePdfStorageKey) {
+        const [document] = await tx
+          .select({ id: documents.id })
+          .from(documents)
+          .where(eq(documents.searchablePdfStorageKey, target.searchablePdfStorageKey))
+          .limit(1);
+        if (!document) {
+          await this.storageService.deleteObject(target.searchablePdfStorageKey);
+        }
+      }
+
       const [file] = await tx
         .select({ id: documentFiles.id })
         .from(documentFiles)
-        .where(eq(documentFiles.storageKey, storageKey))
+        .where(eq(documentFiles.storageKey, target.storageKey))
         .limit(1);
-
       if (!file) {
-        await this.storageService.deleteObject(storageKey);
+        await this.storageService.deleteObject(target.storageKey);
       }
     });
   }

@@ -2902,6 +2902,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     expect(secondScan.body.items[0]?.failureCode).toBeNull();
     expect(secondScan.body.history.length).toBeGreaterThan(0);
 
+    await storeMissingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
@@ -2915,29 +2916,12 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       ),
     ).toBe(true);
 
-    const importableSnapshot = {
-      ...exportResponse.body,
-      files: exportResponse.body.files.map((file: { contentBase64: string | null }) => ({
-        ...file,
-        contentBase64:
-          file.contentBase64 ?? Buffer.from("placeholder-binary", "utf8").toString("base64"),
-      })),
-      derivedObjects: exportResponse.body.derivedObjects.map(
-        (object: { contentBase64: string | null }) => ({
-          ...object,
-          contentBase64:
-            object.contentBase64 ??
-            Buffer.from("placeholder-derived", "utf8").toString("base64"),
-        }),
-      ),
-    };
-
     const importResponse = await request(app.getHttpServer())
       .post("/api/archive/import")
       .set("Authorization", `Bearer ${accessToken}`)
       .send({
         mode: "replace",
-        snapshot: importableSnapshot,
+        snapshot: exportResponse.body,
       });
 
     expect(importResponse.status).toBe(201);
@@ -3877,6 +3861,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
   });
 
   it("rejects malformed archive snapshots before replacing stored data", async () => {
+    await storeMissingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
@@ -3906,6 +3891,39 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     expect(documentsResponse.body.total).toBeGreaterThan(0);
   });
 
+  const settle = () => new Promise((done) => setTimeout(done, 500));
+
+  /** Holds the next call of a storage method until released. */
+  const holdNext = (method: "uploadBuffer" | "deleteObject", outcome?: Error) => {
+    let release!: () => void;
+    let reached!: () => void;
+    const released = new Promise<void>((done) => (release = done));
+    const started = new Promise<void>((done) => (reached = done));
+    const original = storageService[method].bind(storageService) as (
+      ...args: unknown[]
+    ) => Promise<never>;
+    const spy = vi
+      .spyOn(storageService, method)
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        reached();
+        await released;
+        if (outcome) {
+          throw outcome;
+        }
+        return original(...args);
+      });
+    return { started, release, restore: () => spy.mockRestore() };
+  };
+
+  /** Many fixtures above record a file without storing one, which an export refuses. */
+  const storeMissingOriginals = async () => {
+    for (const { storageKey } of await databaseService.db.select().from(documentFiles)) {
+      if (!(await storageService.objectExists(storageKey))) {
+        await storageService.uploadBuffer(storageKey, Buffer.from("fixture"), "application/pdf");
+      }
+    }
+  };
+
   describe("stored binaries of uploads", () => {
     const checksumOf = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
     const upload = (buffer: Buffer, filename = "upload.txt") =>
@@ -3924,29 +3942,6 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
           [checksum],
         )
       ).rows;
-    const settle = () => new Promise((done) => setTimeout(done, 500));
-
-    /** Holds the next call of a storage method until released. */
-    const holdNext = (method: "uploadBuffer" | "deleteObject", outcome?: Error) => {
-      let release!: () => void;
-      let reached!: () => void;
-      const released = new Promise<void>((done) => (release = done));
-      const started = new Promise<void>((done) => (reached = done));
-      const original = storageService[method].bind(storageService) as (
-        ...args: unknown[]
-      ) => Promise<never>;
-      const spy = vi
-        .spyOn(storageService, method)
-        .mockImplementationOnce(async (...args: unknown[]) => {
-          reached();
-          await released;
-          if (outcome) {
-            throw outcome;
-          }
-          return original(...args);
-        });
-      return { started, release, restore: () => spy.mockRestore() };
-    };
 
     it("leaves no file record behind when storing fails, so a retry stores the bytes", async () => {
       const buffer = Buffer.from(`storage-outage-${randomUUID()}`);
@@ -4007,7 +4002,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(await storedBytes(checksum)).toEqual(buffer);
     });
 
-    it("creates no document for concurrent identical bytes before they are stored", async () => {
+    it("stores the bytes before the document, also while an identical upload is still storing", async () => {
       const buffer = Buffer.from(`slow-store-${randomUUID()}`);
       const checksum = checksumOf(buffer);
       const hold = holdNext("uploadBuffer");
@@ -4015,23 +4010,27 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       try {
         const first = upload(buffer, "first.txt").then((response) => response);
         await hold.started;
-        const second = upload(buffer, "second.txt").then((response) => response);
-        await settle();
-        expect(await documentsWithChecksum(checksum)).toEqual([]);
+        const second = await Promise.race([
+          upload(buffer, "second.txt"),
+          new Promise<never>((_, fail) =>
+            setTimeout(() => fail(new Error("the second upload waits for the first")), 10_000),
+          ),
+        ]);
+        expect(second.status).toBe(201);
+        expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+        expect(await storedBytes(checksum)).toEqual(buffer);
 
         hold.release();
         expect((await first).status).toBe(201);
-        expect((await second).status).toBe(201);
       } finally {
         hold.release();
         hold.restore();
       }
 
       expect(await documentsWithChecksum(checksum)).toHaveLength(2);
-      expect(await storedBytes(checksum)).toEqual(buffer);
     });
 
-    it("stores the bytes for the waiting upload when the first one fails", async () => {
+    it("keeps an upload intact when an overlapping identical one fails to store", async () => {
       const buffer = Buffer.from(`first-fails-${randomUUID()}`);
       const checksum = checksumOf(buffer);
       const hold = holdNext("uploadBuffer", new Error("simulated storage outage"));
@@ -4407,6 +4406,210 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(migrated.slug).toBe(categorySlug(name));
     });
 
+    it("keeps categories when the snapshot predates them and lacks the field", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const snapshot = asVersion1(await exportSnapshot());
+      for (const row of snapshot.correspondents) {
+        delete row.categoryId;
+        delete row.categorySource;
+      }
+
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({
+        slug: "housing",
+        source: "manual",
+      });
+    });
+
+    it("leaves out file records no document uses and searchable PDFs that are gone", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: `documents/${lease.id}/derived/gone.pdf` })
+        .where(eq(documents.id, lease.id));
+      await databaseService.db.insert(documentFiles).values({
+        checksum: "e".repeat(64),
+        storageKey: `documents/${"e".repeat(64)}`,
+        originalFilename: "left-over.txt",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      });
+
+      const snapshot = await exportSnapshot();
+      expect(snapshot.files.map((file: { id: string }) => file.id)).toEqual([lease.fileId]);
+      expect(snapshot.documents[0].searchablePdfStorageKey).toBeNull();
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+    });
+
+    it("fails the export and names the document when its original cannot be read", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const exportArchive = () =>
+        request(app.getHttpServer())
+          .get("/api/archive/export")
+          .set("Authorization", `Bearer ${accessToken}`);
+
+      const spy = vi
+        .spyOn(storageService, "downloadToBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+      try {
+        expect((await exportArchive()).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      await storageService.deleteObject(file.storageKey);
+      const missing = await exportArchive();
+      expect(missing.status).toBe(409);
+      expect(missing.body.message).toContain(`"Lease" (${lease.id})`);
+    });
+
+    it("imports older files that contain unreadable objects no document needs", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const snapshot = asVersion1(await exportSnapshot());
+      const pdfKey = `documents/${lease.id}/derived/gone.pdf`;
+      snapshot.documents[0].searchablePdfStorageKey = pdfKey;
+      snapshot.derivedObjects.push({ storageKey: pdfKey, contentBase64: null });
+      snapshot.files.push({
+        ...snapshot.files[0],
+        id: randomUUID(),
+        checksum: "f".repeat(64),
+        storageKey: `documents/${"f".repeat(64)}`,
+        contentBase64: null,
+      });
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      expect(response.body.warnings[0]).toMatch(/^1 document\(s\) .* searchable PDF/);
+      expect(await databaseService.db.select().from(documentFiles)).toHaveLength(1);
+    });
+
+    /** A document with a searchable PDF, and a snapshot that fails at the last insert. */
+    const prepareFailingImport = async () => {
+      await becomeFreshInstance();
+      const landlord = await seedCorrespondent("Landlord", null);
+      const lease = await seedDocument("Lease", landlord.id);
+      const pdfKey = `documents/${lease.id}/derived/searchable.pdf`;
+      await storageService.uploadBuffer(pdfKey, Buffer.from("current pdf"), "application/pdf");
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: pdfKey })
+        .where(eq(documents.id, lease.id));
+      const [file] = await databaseService.db.select().from(documentFiles);
+
+      const snapshot = await exportSnapshot();
+      snapshot.derivedObjects[0].contentBase64 = Buffer.from("other pdf").toString("base64");
+      // PostgreSQL text cannot hold a NUL character.
+      snapshot.documentQaHistory[0].question = "\u0000";
+      return { snapshot, lease, pdfKey, originalKey: file.storageKey };
+    };
+
+    it.each(["replace", "merge"] as const)(
+      "leaves rows and objects as they were when a %s fails at the end",
+      async (mode) => {
+        const { snapshot, lease, pdfKey, originalKey } = await prepareFailingImport();
+        const added = createHash("sha256").update(randomUUID()).digest("hex");
+        const addedPdfKey = `documents/${randomUUID()}/derived/new.pdf`;
+        snapshot.files.push({
+          ...snapshot.files[0],
+          id: randomUUID(),
+          checksum: added,
+          storageKey: `documents/${added}`,
+        });
+        snapshot.derivedObjects.push({
+          storageKey: addedPdfKey,
+          contentBase64: Buffer.from("new pdf").toString("base64"),
+        });
+
+        expect((await importSnapshot(mode, snapshot)).status).toBe(500);
+
+        const rows = await databaseService.db.select().from(documents);
+        expect(rows.map((row) => row.id)).toEqual([lease.id]);
+        expect(await storedQuestions()).toEqual(["Question about Lease"]);
+        expect(await storedAliases()).toEqual(["Landlord Alias"]);
+        expect(await databaseService.db.select().from(notifications)).toHaveLength(1);
+        expect((await storageService.downloadToBuffer(originalKey))?.toString()).toBe("Lease");
+        expect((await storageService.downloadToBuffer(pdfKey))?.toString()).toBe("current pdf");
+        expect(await storageService.objectExists(addedPdfKey)).toBe(false);
+        // Another upload may rely on content-addressed bytes, so they stay.
+        expect(await storageService.objectExists(`documents/${added}`)).toBe(true);
+      },
+    );
+
+    it("does not delete an existing object it could not read", async () => {
+      const { snapshot, pdfKey, originalKey } = await prepareFailingImport();
+      const spy = vi
+        .spyOn(storageService, "downloadToBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+      try {
+        expect((await importSnapshot("merge", snapshot)).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await storageService.downloadToBuffer(originalKey))?.toString()).toBe("Lease");
+      expect((await storageService.downloadToBuffer(pdfKey))?.toString()).toBe("current pdf");
+    });
+
+    it("turns uploads and deletions away while an import runs", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const snapshot = await exportSnapshot();
+      await storageService.deleteObject(file.storageKey);
+      const uploadOther = () =>
+        request(app.getHttpServer())
+          .post("/api/documents")
+          .set("Authorization", `Bearer ${accessToken}`)
+          .attach("file", Buffer.from(`during-import-${randomUUID()}`), "other.txt");
+      const deleteLease = () =>
+        request(app.getHttpServer())
+          .delete(`/api/documents/${lease.id}`)
+          .set("Authorization", `Bearer ${accessToken}`);
+
+      const hold = holdNext("uploadBuffer");
+      try {
+        const running = importSnapshot("replace", snapshot).then((response) => response);
+        await hold.started;
+        expect((await uploadOther()).status).toBe(503);
+        expect((await deleteLease()).status).toBe(503);
+
+        hold.release();
+        expect((await running).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect((await uploadOther()).status).toBe(201);
+      expect((await deleteLease()).status).toBe(200);
+    });
+
+    it("waits for a transaction that locks the tables in another order", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const snapshot = await exportSnapshot();
+      const worker = await databaseService.pool.connect();
+
+      try {
+        await worker.query("BEGIN");
+        await worker.query("UPDATE documents SET title = title WHERE id = $1", [lease.id]);
+        const running = importSnapshot("replace", snapshot).then((response) => response);
+        await settle();
+        await worker.query("INSERT INTO document_pages (document_id, page_number) VALUES ($1, 1)", [
+          lease.id,
+        ]);
+        await worker.query("COMMIT");
+        expect((await running).status).toBe(201);
+      } finally {
+        worker.release(true);
+      }
+    });
+
     it("imports a snapshot of realistic size", async () => {
       await becomeFreshInstance();
       const lease = await seedDocument("Lease");
@@ -4430,7 +4633,12 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     it("accepts large bodies only on the import route and only from signed-in callers", async () => {
       const body = { mode: "replace", padding: "x".repeat(2 * 1024 * 1024) };
 
-      const anonymous = await request(app.getHttpServer()).post("/api/archive/import").send(body);
+      // Malformed JSON answers 400 once the body is parsed, so a 401 proves that
+      // the caller was turned away before that.
+      const anonymous = await request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Content-Type", "application/json")
+        .send("{ not json");
       expect(anonymous.status).toBe(401);
 
       const authenticated = await request(app.getHttpServer())

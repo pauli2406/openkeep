@@ -30,6 +30,12 @@ In the desktop app, this action uses the operating system's save dialog and stre
 the snapshot from the active archive directly to the selected file. In the web app,
 the snapshot remains available in the JSON editor for copying or importing.
 
+An export reads the whole archive at one point in time. It fails with `409` and names the
+documents if an original file is missing in object storage, because the snapshot would be
+incomplete. Upload the same file again or delete the document, then export again. A missing
+searchable PDF does not stop the export: the document is exported without one, and
+reprocessing creates it again.
+
 Use exports before:
 
 - risky maintenance work
@@ -61,6 +67,11 @@ Merge matches documents, files, tags, correspondents, and document types by id. 
 for snapshots of the same archive. To move an archive to another instance, use `replace` on a
 new instance: every instance seeds its own document types, so merging into another instance
 is refused by the database and changes nothing.
+
+While an import runs, uploads and deletions are answered with `503`, and a watch-folder scan
+moves the files it could not upload to `failed/`. An import that fails changes neither the
+database nor the files of existing documents. It may leave original files in object storage
+that no document uses.
 
 The response lists `warnings` whenever the snapshot could not provide something. The web and
 mobile settings show them with the import result.
@@ -98,7 +109,13 @@ refuses versions it does not know.
   - all local categories stay. A correspondent keeps its category if this instance has the
     category with that id, which is the case for a snapshot of the same instance; otherwise it
     is imported without a category
+  - snapshots from before categories existed do not say which category a correspondent has. A
+    correspondent that already exists in this instance then keeps its category
   - a merge import leaves the categories of existing correspondents alone
+
+Older releases also exported file records whose object was missing. The import leaves out such
+files if no document uses them. It imports documents without a missing searchable PDF and
+counts them in `warnings`. It refuses a snapshot in which the original of a document is missing.
 
 Export a new snapshot after upgrading, so that your backup contains everything.
 

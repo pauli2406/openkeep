@@ -230,9 +230,8 @@ sequenceDiagram
   participant P as Parse provider
 
   U->>A: POST /api/documents (multipart)
-  A->>D: hash content, lock checksum, look up file
-  A->>S: store original binary (when not stored yet)
-  A->>D: insert document_files + documents, commit
+  A->>S: store original binary by content hash (when not stored yet)
+  A->>D: lock checksum, insert document_files + documents, commit
   A->>D: insert processing_jobs row, enqueue job
   A-->>U: 201 (status: processing)
 

@@ -45,12 +45,22 @@ Stored binaries:
 
 - originals are content-addressed (`documents/<sha256>`); identical bytes share one
   `document_files` row and one object, however many documents point at them
-- storing the object, inserting `document_files`, and inserting `documents` happen in one
-  transaction under a PostgreSQL advisory lock on the checksum. The row becomes visible only
-  once its bytes are stored, identical uploads wait for each other, and a storage failure
-  answers with an error and leaves no row behind
+- an upload stores the object first and holds no database connection meanwhile. Then one
+  transaction, under a PostgreSQL advisory lock on the checksum, checks that the object
+  exists, stores it again if a deletion removed it in between, and inserts `document_files`
+  and `documents`. The rows become visible only once the bytes are stored, and a storage
+  failure answers with an error and leaves no row behind
 - deleting the last document that uses a file removes the object after the deletion has
   committed, under the same lock and only if no upload has stored the file again
+- an archive import holds an archive-wide advisory lock from its first object to its commit.
+  Uploads and deletions take the same lock shared and answer `503` while an import runs
+- an import also locks every table it writes (`ARCHIVE_TABLES`) before it changes one. It
+  never waits for a table while holding others, so it cannot deadlock with the worker. A
+  table with archive data that is added to the schema belongs in that list
+- an import never deletes a content-addressed object, even when it fails. Objects under
+  other keys are put back as they were
+- storage requests have time limits (connecting, storing, checking, deleting), so storage
+  that stops answering cannot block the API. Downloads are streamed and have none
 - an upload that finds a `document_files` row without an object (left behind by versions that
   committed the row first) stores the bytes again. A watch-folder scan counts a file as a
   duplicate only when a document uses it and its object exists
