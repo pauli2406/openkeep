@@ -646,6 +646,11 @@ export function ArchiveSection() {
                 files: importMutation.data.fileCount,
               })}
             </Text>
+            {importMutation.data.warnings?.map((warning) => (
+              <Text key={warning} style={styles.detail}>
+                {warning}
+              </Text>
+            ))}
           </View>
         ) : null}
       </View>

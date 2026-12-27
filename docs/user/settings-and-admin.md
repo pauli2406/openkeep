@@ -143,7 +143,13 @@ You can paste snapshot JSON back into the app and import it in one of two modes:
 - `Replace`
 - `Merge`
 
-Use replace only when you fully understand the consequences for the current archive state.
+Replace makes the archive equal to the snapshot: whatever the snapshot does not contain is
+removed. Merge adds the snapshot to the archive and is meant for snapshots of the same archive.
+
+A snapshot includes categories, correspondent aliases, and the questions you asked about
+documents. Snapshots from older releases do not. They still import, and the import result
+lists under `warnings` what was missing, kept, or removed. See
+[Backup, Restore, and Portability](../operations/backup-restore-and-portability.md).
 
 ### Scan Watch Folder
 

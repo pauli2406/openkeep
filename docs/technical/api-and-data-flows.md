@@ -313,6 +313,20 @@ Relevant endpoints:
 
 This is the current archive backup, restore, and external-ingestion control surface.
 
+Snapshot format (`packages/types`):
+
+- `ArchiveSnapshotSchema` is the exported format (version 2). `ImportableArchiveSnapshotSchema`
+  also accepts version 1, which lacks `categories`, `correspondentAliases`, and
+  `documentQaHistory`
+- a new list needs a new version, so that the import can tell "empty" from "not contained"
+- a replace import truncates the archive tables without `CASCADE`. A new table that references
+  `documents` or `correspondents` makes the import fail until `clearArchive` in
+  `archive.service.ts` says what happens to its rows: exported, or kept like `notifications`
+- category ids are random per instance, so the import maps them by slug
+
+What travels and what stays is listed in
+[Backup, Restore, and Portability](../operations/backup-restore-and-portability.md).
+
 ## Health and Observability Surface
 
 Relevant endpoints:

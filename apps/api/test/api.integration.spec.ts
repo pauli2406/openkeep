@@ -11,15 +11,19 @@ import { GenericContainer, Wait } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  categories,
+  correspondentAliases,
   correspondents,
   documentChunks,
   documentChunkEmbeddings,
   documentFiles,
   documentPages,
+  documentQaHistory,
   documentTagLinks,
   documentTextBlocks,
   documentTypes,
   documents,
+  notifications,
   processingJobs,
   tags,
   users,
@@ -32,7 +36,11 @@ import { CorrespondentIntelligenceService } from "../src/explorer/correspondent-
 import { ExplorerService } from "../src/explorer/explorer.service";
 import { padEmbedding, serializeHalfVector } from "../src/processing/embedding.util";
 import { ProcessingService } from "../src/processing/processing.service";
-import { DEFAULT_DOCUMENT_TYPE_NAMES } from "../src/taxonomies/default-document-types";
+import { createDefaultCategoryValues } from "../src/taxonomies/default-categories";
+import {
+  DEFAULT_DOCUMENT_TYPE_NAMES,
+  createDefaultDocumentTypeValues,
+} from "../src/taxonomies/default-document-types";
 
 const shouldRun = process.env.RUN_TESTCONTAINERS === "1";
 const migrationsFolder = resolve(__dirname, "../../../packages/db/migrations");
@@ -2898,7 +2906,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       .set("Authorization", `Bearer ${accessToken}`);
 
     expect(exportResponse.status).toBe(200);
-    expect(exportResponse.body.version).toBe(1);
+    expect(exportResponse.body.version).toBe(2);
     expect(exportResponse.body.documents.length).toBeGreaterThan(0);
     expect(
       exportResponse.body.files.some(
@@ -4070,6 +4078,297 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
 
       expect(await documentsWithChecksum(checksum)).toHaveLength(1);
       expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+  });
+
+  describe("archive snapshots across instances and format versions", () => {
+    type Snapshot = Record<string, any>;
+
+    /** What a newly set up instance looks like: seeded taxonomies with their own ids. */
+    const becomeFreshInstance = async () => {
+      await databaseService.pool.query(
+        `TRUNCATE documents, document_files, tags, document_types, correspondents, audit_events CASCADE`,
+      );
+      await databaseService.db.delete(categories);
+      await databaseService.db.insert(categories).values(createDefaultCategoryValues());
+      await databaseService.db.insert(documentTypes).values(createDefaultDocumentTypeValues());
+    };
+
+    const exportSnapshot = async (): Promise<Snapshot> => {
+      const response = await request(app.getHttpServer())
+        .get("/api/archive/export")
+        .set("Authorization", `Bearer ${accessToken}`);
+      expect(response.status).toBe(200);
+      return response.body;
+    };
+
+    const importSnapshot = (mode: "replace" | "merge", snapshot: Snapshot) =>
+      request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ mode, snapshot });
+
+    /** The same archive as written by an instance that predates format version 2. */
+    const asVersion1 = ({
+      categories: _categories,
+      correspondentAliases: _aliases,
+      documentQaHistory: _qaHistory,
+      ...rest
+    }: Snapshot): Snapshot => ({ ...rest, version: 1 });
+
+    const categoryBySlug = async (slug: string) => {
+      const [category] = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.slug, slug));
+      return category;
+    };
+
+    const seedCorrespondent = async (name: string, categoryId: string | null) => {
+      const key = name.toLowerCase().replace(/\s+/g, "-");
+      const [correspondent] = await databaseService.db
+        .insert(correspondents)
+        .values({
+          name,
+          slug: key,
+          normalizedName: key,
+          categoryId,
+          categorySource: categoryId ? "manual" : null,
+        })
+        .returning();
+      await databaseService.db.insert(correspondentAliases).values({
+        correspondentId: correspondent.id,
+        alias: `${name} Alias`,
+        normalizedAlias: `${key}-alias`,
+        source: "merge",
+        confidence: "0.91",
+      });
+      return correspondent;
+    };
+
+    const seedDocument = async (title: string, correspondentId: string | null = null) => {
+      const checksum = createHash("sha256").update(randomUUID()).digest("hex");
+      const storageKey = `documents/${checksum}`;
+      await storageService.uploadBuffer(storageKey, Buffer.from(title), "text/plain");
+      const [file] = await databaseService.db
+        .insert(documentFiles)
+        .values({
+          checksum,
+          storageKey,
+          originalFilename: `${title}.txt`,
+          mimeType: "text/plain",
+          sizeBytes: title.length,
+        })
+        .returning();
+      const [document] = await databaseService.db
+        .insert(documents)
+        .values({
+          ownerUserId,
+          fileId: file.id,
+          title,
+          mimeType: "text/plain",
+          status: "ready",
+          dueDate: new Date("2026-06-20"),
+          correspondentId,
+        })
+        .returning();
+      await databaseService.db.insert(documentQaHistory).values({
+        documentId: document.id,
+        userId: ownerUserId,
+        question: `Question about ${title}`,
+        answer: `Answer about ${title}`,
+        citations: [{ chunkIndex: 0, pageFrom: 1, pageTo: 1, quote: title, score: 0.8 }],
+      });
+      await databaseService.db.insert(notifications).values({
+        userId: ownerUserId,
+        documentId: document.id,
+        window: "upcoming",
+        dueDate: new Date("2026-06-20"),
+        readAt: new Date("2026-06-14T08:00:00.000Z"),
+      });
+      return document;
+    };
+
+    const storedQuestions = async () =>
+      (await databaseService.db.select().from(documentQaHistory))
+        .map((row) => row.question)
+        .sort();
+    const storedAliases = async () =>
+      (await databaseService.db.select().from(correspondentAliases))
+        .map((row) => row.alias)
+        .sort();
+    const storedCategoryOf = async (correspondentId: string) => {
+      const [row] = await databaseService.db
+        .select({
+          slug: categories.slug,
+          name: categories.name,
+          source: correspondents.categorySource,
+        })
+        .from(correspondents)
+        .leftJoin(categories, eq(correspondents.categoryId, categories.id))
+        .where(eq(correspondents.id, correspondentId));
+      return row;
+    };
+
+    it("moves categories, aliases, and Q&A history to an instance with other category ids", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      await databaseService.db
+        .update(categories)
+        .set({ name: "Wohnen" })
+        .where(eq(categories.id, housing.id));
+      const [custom] = await databaseService.db
+        .insert(categories)
+        .values({ name: "Garden", slug: "garden" })
+        .returning();
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const nursery = await seedCorrespondent("Nursery", custom.id);
+      const lease = await seedDocument("Lease", landlord.id);
+
+      const snapshot = await exportSnapshot();
+
+      await becomeFreshInstance();
+      const [foreignCustom] = await databaseService.db
+        .insert(categories)
+        .values({ name: "Only here", slug: "only-here" })
+        .returning();
+      const targetHousing = await categoryBySlug("housing");
+      expect(targetHousing.id).not.toBe(housing.id);
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      expect(response.body.warnings).toEqual([]);
+      expect(snapshot.version).toBe(2);
+
+      expect(await storedCategoryOf(landlord.id)).toEqual({
+        slug: "housing",
+        name: "Wohnen",
+        source: "manual",
+      });
+      expect(await storedCategoryOf(nursery.id)).toEqual({
+        slug: "garden",
+        name: "Garden",
+        source: "manual",
+      });
+      expect((await categoryBySlug("housing")).id).toBe(targetHousing.id);
+      expect(await categoryBySlug(foreignCustom.slug)).toBeUndefined();
+      const builtins = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.builtin, true));
+      expect(builtins).toHaveLength(createDefaultCategoryValues().length);
+
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Nursery Alias"]);
+      const [qaEntry] = await databaseService.db.select().from(documentQaHistory);
+      expect(qaEntry).toMatchObject({
+        documentId: lease.id,
+        userId: ownerUserId,
+        question: "Question about Lease",
+        answer: "Answer about Lease",
+        citations: [{ chunkIndex: 0, pageFrom: 1, pageTo: 1, quote: "Lease", score: 0.8 }],
+      });
+    });
+
+    it("replaces the archive with the snapshot and keeps reminder state of remaining documents", async () => {
+      await becomeFreshInstance();
+      const landlord = await seedCorrespondent("Landlord", null);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = await exportSnapshot();
+      await seedCorrespondent("Latecomer", null);
+      await seedDocument("Added later");
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+
+      expect(await storedAliases()).toEqual(["Landlord Alias"]);
+      expect(await storedQuestions()).toEqual(["Question about Lease"]);
+      const reminders = await databaseService.db.select().from(notifications);
+      expect(reminders.map((row) => [row.documentId, row.readAt?.toISOString()])).toEqual([
+        [lease.id, "2026-06-14T08:00:00.000Z"],
+      ]);
+      expect(response.body.warnings).toEqual([]);
+    });
+
+    it("replaces from a version 1 snapshot without silently dropping what it cannot contain", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const stranger = await seedCorrespondent("Stranger", housing.id);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = asVersion1(await exportSnapshot());
+      snapshot.correspondents.find((row: { id: string }) => row.id === stranger.id).categoryId =
+        randomUUID();
+      await seedCorrespondent("Latecomer", null);
+      await seedDocument("Added later");
+      await databaseService.db.insert(categories).values({ name: "Garden", slug: "garden" });
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+
+      expect(await storedQuestions()).toEqual(["Question about Lease"]);
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Stranger Alias"]);
+      const reminders = await databaseService.db.select().from(notifications);
+      expect(reminders.map((row) => row.documentId)).toEqual([lease.id]);
+      expect(await categoryBySlug("garden")).toBeDefined();
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({
+        slug: "housing",
+        source: "manual",
+      });
+      expect(await storedCategoryOf(stranger.id)).toEqual({
+        slug: null,
+        name: null,
+        source: null,
+      });
+
+      const warnings = response.body.warnings.join("\n");
+      expect(warnings).toContain("format version 1");
+      expect(warnings).toMatch(/Q&A history: kept 1 .* removed 1 /);
+      expect(warnings).toMatch(/aliases: kept 2 .* removed 1 /);
+      expect(warnings).toMatch(/^1 correspondent.* category/m);
+    });
+
+    it("merges categories, aliases, and Q&A history without removing local entries", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = await exportSnapshot();
+
+      const finance = await categoryBySlug("finance");
+      await databaseService.db
+        .update(correspondents)
+        .set({ categoryId: finance.id })
+        .where(eq(correspondents.id, landlord.id));
+      await databaseService.db.delete(correspondentAliases);
+      await seedCorrespondent("Latecomer", null);
+      await databaseService.db.insert(documentQaHistory).values({
+        documentId: lease.id,
+        userId: ownerUserId,
+        question: "Asked after the export",
+        answer: "Still here",
+      });
+
+      const untouched = await importSnapshot("merge", asVersion1(snapshot));
+      expect(untouched.status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({ slug: "finance" });
+
+      const response = await importSnapshot("merge", snapshot);
+      expect(response.status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({ slug: "housing" });
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Latecomer Alias"]);
+      expect(await storedQuestions()).toEqual(["Asked after the export", "Question about Lease"]);
+      expect(await databaseService.db.select().from(notifications)).toHaveLength(1);
+    });
+
+    it("refuses a snapshot whose correspondent points at a category it does not contain", async () => {
+      await becomeFreshInstance();
+      await seedCorrespondent("Landlord", (await categoryBySlug("housing")).id);
+      const snapshot = await exportSnapshot();
+      snapshot.categories = [];
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(400);
+      expect(await storedAliases()).toEqual(["Landlord Alias"]);
     });
   });
 });

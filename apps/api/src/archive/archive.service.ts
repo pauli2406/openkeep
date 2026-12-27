@@ -6,11 +6,14 @@ import {
 } from "@nestjs/common";
 import {
   auditEvents,
+  categories,
+  correspondentAliases,
   correspondents,
   documentChunkEmbeddings,
   documentChunks,
   documentFiles,
   documentPages,
+  documentQaHistory,
   documentTagLinks,
   documentTextBlocks,
   documentTypes,
@@ -27,6 +30,8 @@ import {
   ArchiveImportResult,
   ArchiveSnapshot,
   ArchiveSnapshotSchema,
+  type ImportableArchiveSnapshot,
+  ImportableArchiveSnapshotSchema,
   type WatchFolderScanHistoryItem,
   WatchFolderScanItem,
   WatchFolderScanRequest,
@@ -38,8 +43,10 @@ import { createHash } from "crypto";
 import { lookup as lookupMimeType } from "mime-types";
 import { mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+
+type DatabaseTransaction = Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0];
 
 interface SnapshotUploadPlan {
   key: string;
@@ -67,6 +74,14 @@ const SUPPORTED_WATCH_FOLDER_MIME_TYPES = new Set([
 
 const WATCH_FOLDER_SCAN_HISTORY_LIMIT = 5;
 
+/** PostgreSQL accepts at most 65,535 parameters per statement. */
+const INSERT_BATCH_SIZE = 1_000;
+
+const inBatches = <T>(rows: T[]): T[][] =>
+  Array.from({ length: Math.ceil(rows.length / INSERT_BATCH_SIZE) }, (_, index) =>
+    rows.slice(index * INSERT_BATCH_SIZE, (index + 1) * INSERT_BATCH_SIZE),
+  );
+
 @Injectable()
 export class ArchiveService {
   constructor(
@@ -90,6 +105,9 @@ export class ArchiveService {
       embeddingRows,
       processingJobRows,
       auditEventRows,
+      categoryRows,
+      correspondentAliasRows,
+      documentQaRows,
     ] = await Promise.all([
       this.databaseService.db.select().from(tags),
       this.databaseService.db.select().from(correspondents),
@@ -124,6 +142,9 @@ export class ArchiveService {
       ),
       this.databaseService.db.select().from(processingJobs),
       this.databaseService.db.select().from(auditEvents),
+      this.databaseService.db.select().from(categories),
+      this.databaseService.db.select().from(correspondentAliases),
+      this.databaseService.db.select().from(documentQaHistory),
     ]);
 
     const fileContents = await Promise.all(
@@ -155,8 +176,22 @@ export class ArchiveService {
     );
 
     return ArchiveSnapshotSchema.parse({
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
+      categories: categoryRows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      correspondentAliases: correspondentAliasRows.map((row) => ({
+        ...row,
+        confidence: row.confidence === null ? null : Number(row.confidence),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      documentQaHistory: documentQaRows.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      })),
       tags: tagRows.map((row) => ({
         ...row,
         createdAt: row.createdAt.toISOString(),
@@ -242,27 +277,16 @@ export class ArchiveService {
 
     const uploadPlans = this.buildSnapshotUploadPlans(snapshot);
     const backups = await this.uploadSnapshotObjects(uploadPlans);
+    const warnings: string[] = [];
 
     try {
       await this.databaseService.db.transaction(async (tx) => {
         if (mode === "replace") {
-          await tx.execute(sql`TRUNCATE TABLE
-            document_chunk_embeddings,
-            document_chunks,
-            document_text_blocks,
-            document_pages,
-            document_tag_links,
-            processing_jobs,
-            audit_events,
-            documents,
-            document_files,
-            tags,
-            document_types,
-            correspondents
-            RESTART IDENTITY CASCADE`);
+          await this.clearArchive(tx, snapshot);
         }
 
-        await this.upsertReferenceData(tx, snapshot);
+        const categoryIds = await this.importCategories(tx, snapshot, mode);
+        await this.upsertReferenceData(tx, snapshot, categoryIds);
         await this.upsertFiles(tx, snapshot);
         await this.upsertDocuments(tx, snapshot, principal.userId);
 
@@ -291,6 +315,20 @@ export class ArchiveService {
         await this.upsertEmbeddings(tx, snapshot);
         await this.upsertProcessingJobs(tx, snapshot);
         await this.upsertAuditEvents(tx, snapshot, principal.userId);
+
+        if (snapshot.version === 1) {
+          warnings.push(
+            "This snapshot uses format version 1, which does not contain categories, " +
+              "correspondent aliases, or document Q&A history.",
+          );
+        } else {
+          await this.upsertCorrespondentAliases(tx, snapshot.correspondentAliases);
+          await this.insertDocumentQaHistory(tx, snapshot.documentQaHistory, principal.userId);
+        }
+        if (mode === "replace") {
+          warnings.push(...(await this.restoreRetainedRows(tx, snapshot)));
+        }
+        warnings.push(...(await this.describeLostCategories(tx, snapshot, categoryIds)));
       });
     } catch (error) {
       await this.rollbackUploadedObjects(backups);
@@ -313,6 +351,7 @@ export class ArchiveService {
       mode,
       documentCount: snapshot.documents.length,
       fileCount: snapshot.files.length,
+      warnings,
     };
   }
 
@@ -576,9 +615,9 @@ export class ArchiveService {
     };
   }
 
-  private parseSnapshot(snapshotInput: unknown): ArchiveSnapshot {
+  private parseSnapshot(snapshotInput: unknown): ImportableArchiveSnapshot {
     try {
-      return ArchiveSnapshotSchema.parse(snapshotInput);
+      return ImportableArchiveSnapshotSchema.parse(snapshotInput);
     } catch (error) {
       if (error instanceof z.ZodError) {
         throw new BadRequestException({
@@ -591,11 +630,7 @@ export class ArchiveService {
     }
   }
 
-  private assertSnapshotConsistency(snapshot: ArchiveSnapshot): void {
-    if (snapshot.version !== 1) {
-      throw new BadRequestException(`Unsupported snapshot version: ${snapshot.version}`);
-    }
-
+  private assertSnapshotConsistency(snapshot: ImportableArchiveSnapshot): void {
     const fileIds = new Set(snapshot.files.map((file) => file.id));
     const tagIds = new Set(snapshot.tags.map((tag) => tag.id));
     const correspondentIds = new Set(snapshot.correspondents.map((item) => item.id));
@@ -609,6 +644,31 @@ export class ArchiveService {
     for (const file of snapshot.files) {
       if (file.contentBase64 === null) {
         throw new BadRequestException(`Snapshot file payload missing for ${file.storageKey}`);
+      }
+    }
+
+    if (snapshot.version === 2) {
+      const categoryIds = new Set(snapshot.categories.map((category) => category.id));
+      for (const correspondent of snapshot.correspondents) {
+        if (correspondent.categoryId && !categoryIds.has(correspondent.categoryId)) {
+          throw new BadRequestException(
+            `Correspondent ${correspondent.id} references missing category ${correspondent.categoryId}`,
+          );
+        }
+      }
+      for (const alias of snapshot.correspondentAliases) {
+        if (!correspondentIds.has(alias.correspondentId)) {
+          throw new BadRequestException(
+            `Correspondent alias ${alias.id} references missing correspondent ${alias.correspondentId}`,
+          );
+        }
+      }
+      for (const entry of snapshot.documentQaHistory) {
+        if (!documentIds.has(entry.documentId)) {
+          throw new BadRequestException(
+            `Q&A entry ${entry.id} references missing document ${entry.documentId}`,
+          );
+        }
       }
     }
 
@@ -708,7 +768,223 @@ export class ArchiveService {
     }
   }
 
-  private buildSnapshotUploadPlans(snapshot: ArchiveSnapshot): SnapshotUploadPlan[] {
+  /**
+   * Empties the archive tables for a replace import.
+   *
+   * Without CASCADE on purpose: a table that starts referencing the archive has
+   * to be listed here, and until someone decides what happens to its rows the
+   * import fails instead of deleting them unnoticed. Rows the snapshot does not
+   * contain are set aside for `restoreRetainedRows`.
+   */
+  private async clearArchive(
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
+  ): Promise<void> {
+    await tx.execute(
+      sql`LOCK TABLE document_qa_history, notifications, correspondent_aliases IN ACCESS EXCLUSIVE MODE`,
+    );
+    for (const { table } of this.retainedTables(snapshot)) {
+      await tx.execute(
+        sql`CREATE TEMP TABLE ${sql.identifier(`retained_${table}`)} ON COMMIT DROP AS
+            SELECT * FROM ${sql.identifier(table)}`,
+      );
+    }
+    await tx.execute(sql`TRUNCATE TABLE
+      document_chunk_embeddings,
+      document_chunks,
+      document_text_blocks,
+      document_pages,
+      document_tag_links,
+      document_qa_history,
+      notifications,
+      processing_jobs,
+      audit_events,
+      documents,
+      document_files,
+      tags,
+      document_types,
+      correspondent_aliases,
+      correspondents`);
+  }
+
+  /**
+   * Reminder state is never part of a snapshot: it records what this instance
+   * already delivered. A version 1 snapshot also lacks aliases and Q&A history.
+   */
+  private retainedTables(snapshot: ImportableArchiveSnapshot) {
+    const notifications = {
+      table: "notifications",
+      owner: "documents",
+      ownerColumn: "document_id",
+      label: null,
+    };
+    return snapshot.version === 1
+      ? [
+          notifications,
+          {
+            table: "document_qa_history",
+            owner: "documents",
+            ownerColumn: "document_id",
+            label: "Document Q&A history",
+          },
+          {
+            table: "correspondent_aliases",
+            owner: "correspondents",
+            ownerColumn: "correspondent_id",
+            label: "Correspondent aliases",
+          },
+        ]
+      : [notifications];
+  }
+
+  /** Puts the set-aside rows back where the document or correspondent still exists. */
+  private async restoreRetainedRows(
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
+  ): Promise<string[]> {
+    const warnings: string[] = [];
+    for (const { table, owner, ownerColumn, label } of this.retainedTables(snapshot)) {
+      const retained = sql.identifier(`retained_${table}`);
+      const { rowCount } = await tx.execute(
+        sql`INSERT INTO ${sql.identifier(table)}
+            SELECT retained.* FROM ${retained} retained
+            INNER JOIN ${sql.identifier(owner)} owner
+              ON owner.id = retained.${sql.identifier(ownerColumn)}`,
+      );
+      const { rows } = await tx.execute<{ total: number }>(
+        sql`SELECT count(*)::int AS total FROM ${retained}`,
+      );
+      const total = rows[0]!.total;
+      const kept = rowCount ?? 0;
+      if (label && total > 0) {
+        warnings.push(
+          `${label}: kept ${kept} local entries whose ${owner} are in the snapshot, ` +
+            `removed ${total - kept} together with their ${owner}.`,
+        );
+      }
+    }
+    return warnings;
+  }
+
+  /**
+   * Returns the local id for every category id the snapshot uses.
+   *
+   * Ids are random per instance, so categories match by slug, which stays
+   * stable when a category is renamed. Builtins therefore map onto the local
+   * builtins. A replace import removes custom categories the snapshot does not
+   * list; builtins always stay.
+   */
+  private async importCategories(
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
+    mode: "replace" | "merge",
+  ): Promise<Map<string, string>> {
+    if (snapshot.version === 1) {
+      const local = await tx.select({ id: categories.id }).from(categories);
+      return new Map(local.map(({ id }) => [id, id]));
+    }
+
+    const slugs = snapshot.categories.map((row) => row.slug);
+    if (mode === "replace") {
+      await tx
+        .delete(categories)
+        .where(and(eq(categories.builtin, false), notInArray(categories.slug, slugs)));
+    }
+    if (snapshot.categories.length === 0) {
+      return new Map();
+    }
+
+    const stored = await tx
+      .insert(categories)
+      .values(
+        snapshot.categories.map((row) => ({
+          ...row,
+          createdAt: this.parseTimestamp(row.createdAt),
+        })),
+      )
+      .onConflictDoUpdate({
+        target: categories.slug,
+        set: { name: sql`excluded.name` },
+      })
+      .returning({ id: categories.id, slug: categories.slug });
+    const idBySlug = new Map(stored.map((row) => [row.slug, row.id]));
+    return new Map(snapshot.categories.map((row) => [row.id, idBySlug.get(row.slug)!]));
+  }
+
+  private async describeLostCategories(
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
+    categoryIds: Map<string, string>,
+  ): Promise<string[]> {
+    const unresolved = snapshot.correspondents
+      .filter((row) => row.categoryId && !categoryIds.has(row.categoryId))
+      .map((row) => row.id);
+    if (unresolved.length === 0) {
+      return [];
+    }
+
+    const uncategorized = await tx
+      .select({ id: correspondents.id })
+      .from(correspondents)
+      .where(and(inArray(correspondents.id, unresolved), isNull(correspondents.categoryId)));
+    return uncategorized.length > 0
+      ? [
+          `${uncategorized.length} correspondent(s) were imported without a category, because ` +
+            "the snapshot refers to categories that neither it nor this instance contains.",
+        ]
+      : [];
+  }
+
+  private async upsertCorrespondentAliases(
+    tx: DatabaseTransaction,
+    aliases: ArchiveSnapshot["correspondentAliases"],
+  ): Promise<void> {
+    for (const rows of inBatches(aliases)) {
+      await tx
+        .insert(correspondentAliases)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            confidence: row.confidence === null ? null : row.confidence.toFixed(2),
+            createdAt: this.parseTimestamp(row.createdAt),
+            updatedAt: this.parseTimestamp(row.updatedAt),
+          })),
+        )
+        .onConflictDoUpdate({
+          target: correspondentAliases.normalizedAlias,
+          set: {
+            correspondentId: sql`excluded.correspondent_id`,
+            alias: sql`excluded.alias`,
+            source: sql`excluded.source`,
+            confidence: sql`excluded.confidence`,
+            updatedAt: sql`excluded.updated_at`,
+          },
+        });
+    }
+  }
+
+  /** Entries never change once written, so one that already exists stays as it is. */
+  private async insertDocumentQaHistory(
+    tx: DatabaseTransaction,
+    entries: ArchiveSnapshot["documentQaHistory"],
+    userId: string,
+  ): Promise<void> {
+    for (const rows of inBatches(entries)) {
+      await tx
+        .insert(documentQaHistory)
+        .values(
+          rows.map((row) => ({
+            ...row,
+            userId,
+            citations: row.citations as (typeof documentQaHistory.$inferInsert)["citations"],
+            createdAt: this.parseTimestamp(row.createdAt),
+          })),
+        )
+        .onConflictDoNothing({ target: documentQaHistory.id });
+    }
+  }
+
+  private buildSnapshotUploadPlans(snapshot: ImportableArchiveSnapshot): SnapshotUploadPlan[] {
     return [
       ...snapshot.files.map((file) => ({
         key: file.storageKey,
@@ -761,8 +1037,9 @@ export class ArchiveService {
   }
 
   private async upsertReferenceData(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
+    categoryIds: Map<string, string>,
   ) {
     if (snapshot.tags.length > 0) {
       await tx
@@ -787,16 +1064,22 @@ export class ArchiveService {
       await tx
         .insert(correspondents)
         .values(
-          snapshot.correspondents.map((row) => ({
-            ...row,
-            summaryGeneratedAt: row.summaryGeneratedAt
-              ? this.parseTimestamp(row.summaryGeneratedAt)
-              : null,
-            intelligenceGeneratedAt: row.intelligenceGeneratedAt
-              ? this.parseTimestamp(row.intelligenceGeneratedAt)
-              : null,
-            createdAt: this.parseTimestamp(row.createdAt),
-          })),
+          snapshot.correspondents.map((row) => {
+            const categoryId = categoryIds.get(row.categoryId ?? "") ?? null;
+            return {
+              ...row,
+              categoryId,
+              // A source without a category would block automatic assignment.
+              categorySource: categoryId ? row.categorySource : null,
+              summaryGeneratedAt: row.summaryGeneratedAt
+                ? this.parseTimestamp(row.summaryGeneratedAt)
+                : null,
+              intelligenceGeneratedAt: row.intelligenceGeneratedAt
+                ? this.parseTimestamp(row.intelligenceGeneratedAt)
+                : null,
+              createdAt: this.parseTimestamp(row.createdAt),
+            };
+          }),
         )
         .onConflictDoUpdate({
           target: correspondents.id,
@@ -808,6 +1091,14 @@ export class ArchiveService {
             intelligence: sql`excluded.intelligence`,
             summaryGeneratedAt: sql`excluded.summary_generated_at`,
             intelligenceGeneratedAt: sql`excluded.intelligence_generated_at`,
+            // Version 1 does not say what its category ids mean, so it must not
+            // overwrite the assignment of a correspondent that is already here.
+            ...(snapshot.version === 1
+              ? {}
+              : {
+                  categoryId: sql`excluded.category_id`,
+                  categorySource: sql`excluded.category_source`,
+                }),
             createdAt: sql`excluded.created_at`,
           },
         });
@@ -837,8 +1128,8 @@ export class ArchiveService {
   }
 
   private async upsertFiles(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
   ) {
     if (snapshot.files.length === 0) {
       return;
@@ -871,8 +1162,8 @@ export class ArchiveService {
   }
 
   private async upsertDocuments(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
     ownerUserId: string,
   ) {
     if (snapshot.documents.length === 0) {
@@ -943,8 +1234,8 @@ export class ArchiveService {
   }
 
   private async insertDocumentScopedRows(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
   ) {
     if (snapshot.documentTagLinks.length > 0) {
       await tx.insert(documentTagLinks).values(
@@ -974,8 +1265,8 @@ export class ArchiveService {
   }
 
   private async upsertEmbeddings(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
   ) {
     for (const embedding of snapshot.documentChunkEmbeddings) {
       await tx.execute(sql`
@@ -1013,8 +1304,8 @@ export class ArchiveService {
   }
 
   private async upsertProcessingJobs(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
   ) {
     if (snapshot.processingJobs.length === 0) {
       return;
@@ -1049,8 +1340,8 @@ export class ArchiveService {
   }
 
   private async upsertAuditEvents(
-    tx: Parameters<Parameters<DatabaseService["db"]["transaction"]>[0]>[0],
-    snapshot: ArchiveSnapshot,
+    tx: DatabaseTransaction,
+    snapshot: ImportableArchiveSnapshot,
     actorUserId: string,
   ) {
     if (snapshot.auditEvents.length === 0) {
