@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  NoSuchKey,
   NotFound,
   PutObjectCommand,
   S3Client,
@@ -18,6 +19,14 @@ import { pipeline } from "stream/promises";
 
 import { AppConfigService } from "../config/app-config.service";
 
+/**
+ * Deadlines for calls that run while a database lock or connection is held.
+ * Streaming downloads have none: a slow client legitimately takes its time.
+ */
+const CONNECT_TIMEOUT_MS = 5_000;
+const METADATA_TIMEOUT_MS = 10_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+
 @Injectable()
 export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
   private readonly client: S3Client;
@@ -29,6 +38,7 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
       endpoint: `${configService.get("MINIO_USE_SSL") ? "https" : "http"}://${configService.get("MINIO_ENDPOINT")}:${configService.get("MINIO_PORT")}`,
       forcePathStyle: true,
       region: "auto",
+      requestHandler: { connectionTimeout: CONNECT_TIMEOUT_MS },
       credentials: {
         accessKeyId: configService.get("MINIO_ACCESS_KEY"),
         secretAccessKey: configService.get("MINIO_SECRET_KEY"),
@@ -60,6 +70,7 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
         Body: buffer,
         ContentType: contentType,
       }),
+      { abortSignal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) },
     );
 
     return key;
@@ -68,7 +79,9 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
   /** Throws when storage cannot answer; an outage must not read as "missing". */
   async objectExists(key: string): Promise<boolean> {
     try {
-      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), {
+        abortSignal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+      });
       return true;
     } catch (error) {
       if (error instanceof NotFound) {
@@ -84,6 +97,7 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
         Bucket: this.bucket,
         Key: key,
       }),
+      { abortSignal: AbortSignal.timeout(METADATA_TIMEOUT_MS) },
     );
   }
 
@@ -111,8 +125,14 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
     return target;
   }
 
+  /** Null only when the object does not exist; every other failure throws. */
   async downloadToBuffer(key: string): Promise<Buffer | null> {
-    const stream = await this.getObjectStream(key);
+    const stream = await this.getObjectStream(key).catch((error: unknown) => {
+      if (error instanceof NoSuchKey) {
+        return null;
+      }
+      throw error;
+    });
     if (!stream) {
       return null;
     }
