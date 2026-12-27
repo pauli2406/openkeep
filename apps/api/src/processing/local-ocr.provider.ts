@@ -362,7 +362,7 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
   ): ParsedDocument["pages"][number] {
     const rows = tsv.split(/\r?\n/).slice(1);
     const grouped = new Map<
-      number,
+      string,
       {
         lineIndex: number;
         left: number;
@@ -384,7 +384,8 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
       }
 
       const level = Number(columns[0]);
-      const lineNumber = Number(columns[4]);
+      // line_num restarts in every paragraph and par_num in every block.
+      const lineKey = columns.slice(2, 5).join(":");
       const wordNumber = Number(columns[5]);
       const left = Number(columns[6]);
       const top = Number(columns[7]);
@@ -396,7 +397,7 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
         continue;
       }
 
-      const existing = grouped.get(lineNumber);
+      const existing = grouped.get(lineKey);
       if (existing) {
         existing.words.push(text);
         existing.left = Math.min(existing.left, left);
@@ -404,8 +405,8 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
         existing.right = Math.max(existing.right, left + width);
         existing.bottom = Math.max(existing.bottom, top + height);
       } else {
-        grouped.set(lineNumber, {
-          lineIndex: Math.max(0, lineNumber - 1),
+        grouped.set(lineKey, {
+          lineIndex: grouped.size,
           left,
           top,
           right: left + width,
@@ -419,34 +420,30 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
       pageNumber,
       width: null,
       height: null,
-      lines: [...grouped.values()]
-        .sort((a, b) => a.lineIndex - b.lineIndex)
-        .map((line) => ({
-          lineIndex: line.lineIndex,
-          text: line.words.join(" "),
-          boundingBox: {
-            x: line.left,
-            y: line.top,
-            width: line.right - line.left,
-            height: line.bottom - line.top,
-          },
-        })),
-      blocks: [...grouped.values()]
-        .sort((a, b) => a.lineIndex - b.lineIndex)
-        .map((line, blockIndex) => ({
-          blockIndex,
-          role:
-            blockIndex === 0 && line.words.join(" ").length < 160 ? "heading" : "paragraph",
-          text: line.words.join(" "),
-          boundingBox: {
-            x: line.left,
-            y: line.top,
-            width: line.right - line.left,
-            height: line.bottom - line.top,
-          },
-          lineIndices: [line.lineIndex],
-          metadata: {},
-        })),
+      lines: [...grouped.values()].map((line) => ({
+        lineIndex: line.lineIndex,
+        text: line.words.join(" "),
+        boundingBox: {
+          x: line.left,
+          y: line.top,
+          width: line.right - line.left,
+          height: line.bottom - line.top,
+        },
+      })),
+      blocks: [...grouped.values()].map((line, blockIndex) => ({
+        blockIndex,
+        role:
+          blockIndex === 0 && line.words.join(" ").length < 160 ? "heading" : "paragraph",
+        text: line.words.join(" "),
+        boundingBox: {
+          x: line.left,
+          y: line.top,
+          width: line.right - line.left,
+          height: line.bottom - line.top,
+        },
+        lineIndices: [line.lineIndex],
+        metadata: {},
+      })),
     };
   }
 

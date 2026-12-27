@@ -90,6 +90,32 @@ describe.skipIf(!shouldRun)("LocalOcrProvider acceptance", () => {
     expect(result.searchablePdfPath).toBeTruthy();
   });
 
+  it("reads separate text blocks of an image as separate lines", async () => {
+    const imagePath = join(directory, "blocks.png");
+    await createAnnotatedImage(imagePath, "Sender Street 12\nSender Town");
+    await runImagemagick([
+      imagePath, "-fill", "black", "-gravity", "NorthWest", "-pointsize", "36",
+      "-annotate", "+80+900", "Invoice for roof repair\nThank you for the order",
+      imagePath,
+    ]);
+
+    const result = await provider.parse({
+      filePath: imagePath,
+      filename: "blocks.png",
+      mimeType: "image/png",
+    });
+
+    const lines = result.pages[0]!.lines;
+    expect(lines.map((line) => line.text)).toEqual([
+      "Sender Street 12",
+      "Sender Town",
+      "Invoice for roof repair",
+      "Thank you for the order",
+    ]);
+    expect(lines.map((line) => line.lineIndex)).toEqual([0, 1, 2, 3]);
+    expect(Math.max(...lines.map((line) => line.boundingBox!.height))).toBeLessThan(60);
+  });
+
   it("handles multi-page TIFF normalization", async () => {
     const pageOne = join(directory, "tiff-page-1.png");
     const pageTwo = join(directory, "tiff-page-2.png");

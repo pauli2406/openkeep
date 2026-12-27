@@ -112,6 +112,7 @@ flowchart TD
 - `local-ocr` uses `ocrmypdf` first for PDFs and falls back to Poppler plus `tesseract` when needed. `ocrmypdf` only OCRs pages without text; the text of all other pages comes from the PDF itself through Poppler's `pdftotext`. Blank pages are kept, so page numbers match the PDF.
 - `local-ocr` normalizes TIFF and HEIC/HEIF files to per-page PNGs with ImageMagick and then OCRs them with `tesseract`.
 - `local-ocr` OCRs JPEG, PNG, and WebP files directly.
+- Lines from `tesseract` keep its reading order; a line never spans two text blocks.
 - Cloud adapters map provider-native output into the same normalized parse model:
   - Google Cloud Document AI Enterprise OCR
   - Google Cloud Document AI Gemini layout parser
