@@ -31,6 +31,7 @@ import { readFile } from "fs/promises";
 import slugify from "slugify";
 
 import { AppConfigService } from "../common/config/app-config.service";
+import { shareArchive } from "../common/db/archive-lock";
 import { DatabaseService } from "../common/db/database.service";
 import { MetricsService } from "../common/metrics/metrics.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
@@ -405,9 +406,13 @@ export class ProcessingService {
         searchablePdfStorageKey &&
         record.existingSearchablePdfStorageKey !== searchablePdfStorageKey
       ) {
-        await this.storageService
-          .deleteObject(record.existingSearchablePdfStorageKey)
-          .catch(() => undefined);
+        await this.deleteReplacedSearchablePdf(record.existingSearchablePdfStorageKey).catch(
+          (error: unknown) => {
+            this.logger.warn(
+              `Replaced searchable PDF of document ${payload.documentId} was not removed: ${String(error)}`,
+            );
+          },
+        );
       }
 
       this.metricsService.incrementProcessingJobsTotal("completed");
@@ -943,6 +948,21 @@ export class ProcessingService {
     const storageKey = `documents/${documentId}/derived/searchable-${suffix}.pdf`;
     await this.storageService.uploadBuffer(storageKey, buffer, "application/pdf");
     return storageKey;
+  }
+
+  /** An archive import may refer to the object again; then it stays. */
+  private async deleteReplacedSearchablePdf(storageKey: string): Promise<void> {
+    await this.databaseService.db.transaction(async (tx) => {
+      await shareArchive(tx);
+      const [document] = await tx
+        .select({ id: documents.id })
+        .from(documents)
+        .where(eq(documents.searchablePdfStorageKey, storageKey))
+        .limit(1);
+      if (!document) {
+        await this.storageService.deleteObject(storageKey);
+      }
+    });
   }
 
   private async handleRetryableFailure(
