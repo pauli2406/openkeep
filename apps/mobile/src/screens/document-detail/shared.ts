@@ -4,10 +4,7 @@
  * data, so the rules are tested without mounting a screen.
  */
 import type { DocumentPatch, QaCitation } from "../../api/document";
-import type { useI18n } from "../../i18n";
 import { parseArchiveDate, type ArchiveDocument, type ManualOverrideField } from "../../lib";
-
-export type Translate = ReturnType<typeof useI18n>["t"];
 
 /** The web's inspector tabs, in the web's order. */
 export type TabKey = "fields" | "intelligence" | "qa" | "text" | "history";

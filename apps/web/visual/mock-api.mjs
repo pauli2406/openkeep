@@ -545,9 +545,3 @@ export function startMockApi(port) {
     server.listen(port, () => resolve(server));
   });
 }
-
-if (process.argv[1]?.endsWith("mock-api.mjs")) {
-  const port = Number(process.env.MOCK_API_PORT ?? 3000);
-  await startMockApi(port);
-  console.log(`[mock-api] listening on ${port}`);
-}

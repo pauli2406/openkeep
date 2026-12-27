@@ -84,17 +84,5 @@ export function useRecentSearches() {
     writeToStorage(next);
   }, []);
 
-  const removeSearch = useCallback((query: string) => {
-    const current = readFromStorage();
-    const next = current.filter(
-      (item) => item.query.toLowerCase() !== query.toLowerCase(),
-    );
-    writeToStorage(next);
-  }, []);
-
-  const clearAll = useCallback(() => {
-    writeToStorage([]);
-  }, []);
-
-  return { recentSearches, addSearch, removeSearch, clearAll };
+  return { recentSearches, addSearch };
 }

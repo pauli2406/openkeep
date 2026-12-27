@@ -1,7 +1,7 @@
 /**
  * Mocks for the native modules a test render would otherwise reach. Each one is
- * a module with no JavaScript fallback: SQLite, the OS document scanner, the PDF
- * view, the file viewer, blob storage. The app's own logic is never mocked here.
+ * a module with no JavaScript fallback: SQLite, the PDF view, the file viewer.
+ * The app's own logic is never mocked here.
  */
 
 // Ships with the library: without it a rendered `Swipeable` leaves its gesture
@@ -68,17 +68,6 @@ jest.mock("react-native-file-viewer", () => ({
   default: { open: jest.fn(async () => undefined) },
 }));
 
-jest.mock("react-native-document-scanner-plugin", () => ({
-  __esModule: true,
-  default: { scanDocument: jest.fn(async () => ({ scannedImages: [] })) },
-  ResponseType: { ImageFilePath: "imageFilePath" },
-}));
-
-jest.mock("react-native-blob-util", () => ({
-  __esModule: true,
-  default: { fs: { dirs: { DocumentDir: "/documents" } } },
-}));
-
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(async () => true),
   shareAsync: jest.fn(async () => undefined),
@@ -89,7 +78,6 @@ jest.mock("expo-document-picker", () => ({
 }));
 
 jest.mock("expo-image-manipulator", () => ({
-  ImageManipulator: { manipulate: jest.fn() },
   SaveFormat: { JPEG: "jpeg" },
 }));
 

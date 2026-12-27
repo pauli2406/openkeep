@@ -342,7 +342,6 @@ export function DocumentViewer({
   const pdfRef = useRef<PdfRef>(null);
   const [currentPage, setCurrentPage] = useState(page ?? 1);
   const [totalPages, setTotalPages] = useState(0);
-  const [loadProgress, setLoadProgress] = useState(0);
   const [openingNativeViewer, setOpeningNativeViewer] = useState(false);
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
 
@@ -364,7 +363,6 @@ export function DocumentViewer({
     lastLoadedUriRef.current = null;
     setCurrentPage(page ?? 1);
     setTotalPages(0);
-    setLoadProgress(0);
   }, [documentId, mimeType]);
 
   // The offline copy arrives after the first render. Anything shown until then,
@@ -677,10 +675,8 @@ export function DocumentViewer({
               maxScale={5}
               spacing={10}
               page={pdfStartPage.current}
-              onLoadProgress={(percent) => setLoadProgress(percent)}
               onLoadComplete={(numberOfPages) => {
                 setTotalPages(numberOfPages);
-                setLoadProgress(1);
                 onTotalPagesChange?.(numberOfPages);
               }}
               onPageChanged={(shownPage, numberOfPages) => {
@@ -818,10 +814,8 @@ export function DocumentViewer({
             minScale={1.0}
             maxScale={5.0}
             spacing={10}
-            onLoadProgress={(percent) => setLoadProgress(percent)}
             onLoadComplete={(numberOfPages) => {
               setTotalPages(numberOfPages);
-              setLoadProgress(1);
               onTotalPagesChange?.(numberOfPages);
             }}
             onPageChanged={(shownPage, numberOfPages) => {

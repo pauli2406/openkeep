@@ -11,7 +11,6 @@ import {
 } from "./cache-cipher";
 import {
   createOfflineCacheStore,
-  extractCacheColumns,
   type OfflineCacheFileSystem,
 } from "./offline-cache-store";
 import { classifyReadThrough, createOfflineReadThrough } from "./read-through";
@@ -29,11 +28,8 @@ function fakeCredentialCipher(available = true): CredentialCipher {
 
 function memoryFileSystem() {
   const files = new Map<string, Buffer>();
-  const modes: string[] = [];
   const fileSystem: OfflineCacheFileSystem = {
-    mkdir: async (directory) => {
-      modes.push(`mkdir:${directory}`);
-    },
+    mkdir: async () => undefined,
     readFile: async (filePath) => {
       const contents = files.get(filePath);
       if (!contents) {
@@ -92,7 +88,6 @@ async function createOpenStore(
   options: {
     fileSystem?: OfflineCacheFileSystem;
     root?: string;
-    available?: boolean;
   } = {},
 ) {
   const memory = memoryFileSystem();
@@ -101,7 +96,7 @@ async function createOpenStore(
   let clock = 1_000;
   const store = createOfflineCacheStore({
     rootDirectory: options.root ?? "/cache/profile-home",
-    credentialCipher: fakeCredentialCipher(options.available ?? true),
+    credentialCipher: fakeCredentialCipher(),
     fileSystem,
     now: () => clock,
     createTemporaryId: () => `tmp-${++sequence}`,

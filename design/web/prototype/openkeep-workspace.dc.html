@@ -1366,11 +1366,6 @@ class Component extends DCLogic {
         { title: "Telekom Deutschland — Mobilfunk März 2026", due: "28.03.2026", amount: "39,99", task: "Direct debit" },
         { title: "HUK-Coburg — Kfz-Versicherung", due: "31.03.2026", amount: "758,41", task: "Pay" },
       ].map((r) => ({ ...r, dueTone: r.overdue ? "red" : "dim", dueStyle: `font-family:${MONO};font-size:12px;` + (r.overdue ? `color:${RED};font-weight:600;` : "color:#6b716c;") })),
-      sources: [
-        { n: 1, title: "Jahresabrechnung 2026", page: 2, quote: "Fällig am 18.03.2026" },
-        { n: 2, title: "Mobilfunk März 2026", page: 1, quote: "Einzug am 28.03.2026" },
-        { n: 3, title: "Kfz-Versicherung", page: 1, quote: "Beitrag fällig 31.03.2026" },
-      ],
       newChat: (e) => { if (e) e.preventDefault(); this.setState({ convo: 0 }); },
       pulseStyle: `width:6px;height:6px;border-radius:9999px;background:${GREEN};animation:ok-fade 900ms ease-in-out infinite alternate`,
 
@@ -1404,14 +1399,6 @@ class Component extends DCLogic {
         "Welche kann ich per Lastschrift zahlen?",
         "Erinnere mich 3 Tage vorher",
         "Summe pro Anbieter",
-      ],
-
-      searchHits: [
-        { title: "Jahresabrechnung 2026", score: "0.94", snippet: "…Gesamtbetrag 486,20 € fällig am 18.03.2026, Zahlung ohne Abzug…" },
-        { title: "Mobilfunk März 2026", score: "0.88", snippet: "…der Rechnungsbetrag von 39,99 € wird am 28.03.2026 eingezogen…" },
-        { title: "Kfz-Versicherung Beitragsrechnung", score: "0.81", snippet: "…Jahresbeitrag 758,41 €, fällig zum 31.03.2026 für Police 44-118-9920…" },
-        { title: "Stromabschlag Januar", score: "0.64", snippet: "…monatlicher Abschlag 94,00 €, nächste Fälligkeit 01.04.2026…" },
-        { title: "Beitragsbescheid Q1 2026", score: "0.58", snippet: "…Beitrag für das erste Quartal 412,00 €, bereits ausgeglichen…" },
       ],
 
       uploadRows: [

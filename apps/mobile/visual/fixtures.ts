@@ -255,53 +255,11 @@ export const REVIEW_QUEUE: SearchDocumentsResponse = {
   pageSize: 25,
 };
 
-/** `?reviewqueue=many`: a queue with something to filter and to walk. */
-export const REVIEW_QUEUE_MANY: SearchDocumentsResponse = {
-  items: [
-    DOCUMENTS[1],
-    {
-      ...DOCUMENTS[2],
-      id: "d-3-review",
-      reviewStatus: "pending",
-      reviewReasons: ["missing_key_fields", "low_confidence"],
-      confidence: 0.41,
-      amount: null,
-      createdAt: "2026-03-14T09:20:00.000Z",
-    },
-    {
-      ...DOCUMENTS[0],
-      id: "d-1-review",
-      reviewStatus: "pending",
-      reviewReasons: ["classification_ambiguous"],
-      confidence: 0.88,
-      createdAt: "2026-03-18T06:15:00.000Z",
-    },
-    {
-      ...DOCUMENTS[3],
-      id: "d-4-review",
-      reviewStatus: "pending",
-      reviewReasons: ["correspondent_unresolved"],
-      confidence: 0.91,
-      createdAt: "2026-03-17T11:05:00.000Z",
-    },
-  ],
-  total: 4,
-  page: 1,
-  pageSize: 100,
-};
-
 export const WATCH_FOLDER = {
   configured: true,
   configuredPath: "/srv/watch",
   lastImport: { scannedAt: "2026-03-20T08:00:00.000Z", imported: 2 },
   history: [{ scannedAt: "2026-03-20T08:00:00.000Z", imported: 2, dryRun: false }],
-};
-
-export const SEARCH_RESULT: SearchDocumentsResponse = {
-  items: DOCUMENTS,
-  total: DOCUMENTS.length,
-  page: 1,
-  pageSize: 25,
 };
 
 export const DASHBOARD: DashboardInsights = {
@@ -582,13 +540,6 @@ export const TAXONOMIES = {
   tags: TAGS,
   categories: CATEGORIES,
 };
-
-export const SUGGESTIONS = [
-  "What did I pay Stadtwerke last year?",
-  "Which contracts expire this year?",
-  "Open invoices this month",
-  "Documents from the Finanzamt",
-];
 
 /** The web's own tax fixture, so the two clients can be compared side by side. */
 export const TAX_YEAR: TaxYearResponse = {

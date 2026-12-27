@@ -1,7 +1,6 @@
 import { BadRequestException, forwardRef, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   auditEvents,
-  correspondentAliases,
   documentChunkEmbeddings,
   correspondents,
   documentChunks,
@@ -54,8 +53,6 @@ import { normalizeCorrespondentName, tagSlug } from "./normalization.util";
 import type {
   AnswerProvider,
   Chunker,
-  ChunkingInput,
-  DocumentParseInput,
   EmbeddingJobInput,
   MetadataExtractor,
 } from "./provider.types";
@@ -1811,8 +1808,6 @@ export class ProcessingService {
         typeof extraction.matchStrategy === "string" ? extraction.matchStrategy : null,
       confidence:
         typeof extraction.confidence === "number" ? extraction.confidence : null,
-      rawNameNormalized:
-        typeof extraction.rawNameNormalized === "string" ? extraction.rawNameNormalized : null,
     };
   }
 

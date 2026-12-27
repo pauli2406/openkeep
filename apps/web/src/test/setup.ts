@@ -61,30 +61,6 @@ class ResizeObserverMock {
 beforeAll(() => {
   server.listen({ onUnhandledRequest: "error" });
 
-  if (process.env.DEBUG_MSW_REQUESTS === "1") {
-    server.events.on("request:start", ({ request }) => {
-      console.log("[msw:start]", request.method, request.url);
-    });
-    server.events.on("request:match", ({ request }) => {
-      console.log("[msw:match]", request.method, request.url);
-    });
-    server.events.on("request:unhandled", ({ request }) => {
-      console.log("[msw:unhandled]", request.method, request.url);
-    });
-  }
-
-  if (process.env.DEBUG_FETCH_REQUESTS === "1") {
-    const originalFetch = globalThis.fetch.bind(globalThis);
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const method =
-        init?.method ??
-        (typeof input === "string" || input instanceof URL ? "GET" : input.method);
-      console.log("[fetch]", method, url);
-      return originalFetch(input, init);
-    }) as typeof fetch;
-  }
-
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     // A plain function: vi.restoreAllMocks() would strip a vi.fn() implementation

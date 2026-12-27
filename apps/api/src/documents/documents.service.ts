@@ -10,8 +10,6 @@ import {
 import {
   auditEvents,
   correspondents,
-  documentChunkEmbeddings,
-  documentChunks,
   documentFiles,
   documentTagLinks,
   documentTextBlocks,
@@ -30,9 +28,7 @@ import type {
   DeleteDocumentResponse,
   Document,
   UploadDocumentResponse,
-  DocumentAskResponse,
   DocumentMetadata,
-  DocumentSummaryResponse,
   DocumentTextBlock,
   DocumentHistoryResponse,
   EmbeddingProvider,

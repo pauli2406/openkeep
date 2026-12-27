@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { users } from "@openkeep/db";
 import type {
   AnswerCitation,
@@ -72,8 +72,6 @@ export type ChatAgentEvent =
  */
 @Injectable()
 export class ChatAgentService {
-  private readonly logger = new Logger(ChatAgentService.name);
-
   constructor(
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
     @Inject(LlmService) private readonly llmService: LlmService,

@@ -35,7 +35,7 @@ type OpRow = Record<string, unknown>;
  * against an interface for exactly this reason: the binding underneath it can
  * change without touching a single query.
  */
-export function adaptOpSqlite(db: DB): OfflineDatabase & { closeSync(): void } {
+export function adaptOpSqlite(db: DB): OfflineDatabase {
   return {
     async execAsync(source: string) {
       // op-sqlite runs one statement per call; the schema arrives as a script.
@@ -58,9 +58,6 @@ export function adaptOpSqlite(db: DB): OfflineDatabase & { closeSync(): void } {
       const result = await db.execute(source, params as never[]);
       return ((result.rows ?? []) as OpRow[]) as T[];
     },
-    closeSync() {
-      db.close();
-    },
   };
 }
 
@@ -68,7 +65,6 @@ const expoSecureStore: SecureKeyStore = {
   isAvailableAsync: () => SecureStore.isAvailableAsync(),
   getItemAsync: (key) => SecureStore.getItemAsync(key),
   setItemAsync: (key, value) => SecureStore.setItemAsync(key, value),
-  deleteItemAsync: (key) => SecureStore.deleteItemAsync(key),
 };
 
 const expoRandomBytes: RandomBytes = (byteCount) => Crypto.getRandomBytes(byteCount);
@@ -130,5 +126,3 @@ export async function openEncryptedDatabase({
   const db = openDatabase({ name, encryptionKey: key });
   return adaptOpSqlite(db);
 }
-
-export { SecureStoreUnavailableError };

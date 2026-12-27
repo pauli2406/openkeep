@@ -281,16 +281,6 @@ export class ProfileStorage {
     };
   }
 
-  async getLastActiveProfileId(): Promise<string | null> {
-    return (await this.#readState()).lastActiveProfileId;
-  }
-
-  async getCredentials(profileId: string): Promise<ArchiveCredentials | null> {
-    assertValidProfileId(profileId);
-    const state = await this.#readState();
-    return this.#decryptCredentials(state, profileId);
-  }
-
   async loadProfile(
     profileId: string,
   ): Promise<ArchiveProfileWithCredentials | null> {
@@ -334,29 +324,6 @@ export class ProfileStorage {
       }
       throw new DesktopCredentialError();
     }
-  }
-
-  async getActiveProfile(): Promise<{
-    profile: ArchiveProfile;
-    credentials: ArchiveCredentials;
-  } | null> {
-    const state = await this.#readState();
-    if (state.lastActiveProfileId === null) {
-      return null;
-    }
-
-    const credentials = await this.#decryptCredentials(
-      state,
-      state.lastActiveProfileId,
-    );
-    if (credentials === null) {
-      throw new DesktopCredentialError();
-    }
-
-    return {
-      profile: state.profiles[state.lastActiveProfileId],
-      credentials,
-    };
   }
 
   async saveProfile(

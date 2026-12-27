@@ -77,12 +77,8 @@ follows the OS until one is made.
 Geist is bundled from the OFL-licensed `@fontsource-variable` packages, so the web and
 Electron builds need no network hop for it.
 
-Two things need care when adding UI:
-
-- Canvas 2D cannot resolve `var()`. Anything painted through `fillStyle` or
-  `strokeStyle` must go through `resolveColor()` from `src/lib/explorer.ts`, and
-  its draw effect must depend on the current theme so it repaints on toggle.
-- Document previews render on `bg-paper`, which stays white in both themes.
+When adding UI, note that document previews render on `bg-paper`, which stays white
+in both themes.
 
 ## Auth Model
 

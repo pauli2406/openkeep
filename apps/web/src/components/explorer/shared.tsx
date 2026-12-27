@@ -1,10 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { AlertCircle, ArrowRight, Check, FileSearch } from "lucide-react";
+import { AlertCircle, ArrowRight, FileSearch } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type {
-  DashboardDeadlineItem,
   Document,
   MonthlyActivityPoint,
 } from "@openkeep/types";
@@ -81,26 +80,6 @@ export function SegmentedControl<TValue extends string>({
         );
       })}
     </ToggleGroup>
-  );
-}
-
-export function ExplorerSectionHeader({
-  eyebrow,
-  title,
-  description,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div>
-      <p className="mb-1 text-xs font-medium text-muted-foreground">{eyebrow}</p>
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      {description ? (
-        <p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">{description}</p>
-      ) : null}
-    </div>
   );
 }
 
@@ -235,86 +214,20 @@ function QuietEmpty({ label }: { label: string }) {
   );
 }
 
-export function DeadlineList({
-  items,
-}: {
-  items: DashboardDeadlineItem[];
-}) {
-  const { t } = useI18n();
-
-  if (items.length === 0) {
-    return <QuietEmpty label={t("shared.noDeadlines")} />;
-  }
-
-  return (
-    <div className="flex flex-col gap-2">
-      {items.map((item) => {
-        const soon = !item.isOverdue && item.daysUntilDue <= 7;
-
-        return (
-          <Link
-            key={item.documentId}
-            to="/documents/$documentId"
-            params={{ documentId: item.documentId }}
-            className={cn(
-              "flex items-center justify-between gap-4 rounded-lg px-4 py-3 ring-1 ring-foreground/10 transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-              item.isOverdue && "bg-danger-soft ring-danger/20 hover:bg-danger-soft",
-              soon && "bg-warning-soft ring-warning/20 hover:bg-warning-soft",
-            )}
-          >
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{item.title}</p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                {item.correspondentName ?? t("dashboard.unfiled")} · {t("shared.due")}{" "}
-                <span className="num">{format(new Date(item.dueDate), "MMM d")}</span>
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="num text-sm font-medium">
-                {formatCurrency(item.amount, item.currency ?? "EUR") ?? t("shared.open")}
-              </p>
-              <p
-                className={cn(
-                  "text-xs text-muted-foreground",
-                  item.isOverdue && "text-danger",
-                  soon && "text-warning",
-                )}
-              >
-                {item.isOverdue
-                  ? t("shared.daysOverdue").replace("{days}", String(Math.abs(item.daysUntilDue)))
-                  : t("shared.daysLeft").replace("{days}", String(item.daysUntilDue))}
-              </p>
-            </div>
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
 export function DocumentRows({
   documents,
-  emptyLabel,
-  selectedIds = [],
-  selectionMode = false,
-  onToggleSelect,
 }: {
   documents: Document[];
-  emptyLabel?: string;
-  selectedIds?: string[];
-  selectionMode?: boolean;
-  onToggleSelect?: (documentId: string) => void;
 }) {
   const { t } = useI18n();
 
   if (documents.length === 0) {
-    return <QuietEmpty label={emptyLabel ?? t("shared.noDocuments")} />;
+    return <QuietEmpty label={t("shared.noDocuments")} />;
   }
 
   return (
     <div className="divide-y">
       {documents.map((document) => {
-        const isSelected = selectedIds.includes(document.id);
         const warnings = (document.metadata.intelligence?.validation?.warnings ?? []).slice(0, 2);
         const routedType = document.metadata.intelligence?.routing?.documentType;
         const ambiguous = document.reviewReasons.includes("classification_ambiguous");
@@ -326,38 +239,15 @@ export function DocumentRows({
             ? formatCurrency(document.amount, document.currency ?? "EUR")
             : null;
 
-        const rowClassName = cn(
-          "group flex items-start gap-3 px-4 py-3.5 transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60 md:px-5",
-          selectionMode && "cursor-pointer",
-          isSelected && "bg-brand-soft hover:bg-brand-soft",
-        );
+        const rowClassName =
+          "group flex items-start gap-3 px-4 py-3.5 transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60 md:px-5";
 
         const content = (
           <>
-            {selectionMode ? (
-              <button
-                type="button"
-                aria-label={(isSelected ? t("shared.deselectDocument") : t("shared.selectDocument")).replace(
-                  "{title}",
-                  document.title,
-                )}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onToggleSelect?.(document.id);
-                }}
-                className={cn(
-                  "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-[5px] border border-input transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5",
-                  isSelected && "border-primary bg-primary text-primary-foreground",
-                )}
-              >
-                {isSelected ? <Check /> : null}
-              </button>
-            ) : (
-              <CategoryDot
-                className="mt-[7px]"
-                color={colorForValue(document.correspondent?.name ?? document.status)}
-              />
-            )}
+            <CategoryDot
+              className="mt-[7px]"
+              color={colorForValue(document.correspondent?.name ?? document.status)}
+            />
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -371,12 +261,7 @@ export function DocumentRows({
                   {format(new Date(document.issueDate ?? document.createdAt), "MMM d, yyyy")}
                 </span>
               </p>
-              {document.snippets && document.snippets.length > 0 ? (
-                <p
-                  className="mt-1.5 line-clamp-2 text-sm text-muted-foreground"
-                  dangerouslySetInnerHTML={{ __html: document.snippets[0] ?? "" }}
-                />
-              ) : summary ? (
+              {summary ? (
                 <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{summary}</p>
               ) : null}
               {hasSignals ? (
@@ -399,36 +284,10 @@ export function DocumentRows({
 
             <div className="flex shrink-0 items-center gap-2">
               {amount ? <span className="num text-sm font-medium">{amount}</span> : null}
-              {selectionMode ? (
-                <Badge variant={isSelected ? "default" : "secondary"}>
-                  {isSelected ? t("shared.selected") : t("shared.select")}
-                </Badge>
-              ) : (
-                <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100" />
-              )}
+              <ArrowRight className="size-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100" />
             </div>
           </>
         );
-
-        if (selectionMode) {
-          return (
-            <div
-              key={document.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => onToggleSelect?.(document.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onToggleSelect?.(document.id);
-                }
-              }}
-              className={rowClassName}
-            >
-              {content}
-            </div>
-          );
-        }
 
         return (
           <Link

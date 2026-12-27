@@ -20,7 +20,7 @@ import type {
   OfflineSqlParam,
 } from "../offline-metadata-store";
 
-export function createTestDatabase(): OfflineDatabase & { close(): void } {
+export function createTestDatabase(): OfflineDatabase {
   const db = new DatabaseSync(":memory:");
   return {
     async execAsync(source: string) {
@@ -40,9 +40,6 @@ export function createTestDatabase(): OfflineDatabase & { close(): void } {
         .prepare(source)
         .all(...params)
         .map((row) => ({ ...row }) as T);
-    },
-    close() {
-      db.close();
     },
   };
 }

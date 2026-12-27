@@ -72,9 +72,3 @@ export function documentRowState(document: ProcessableDocumentLike): DocumentRow
 
   return "ready";
 }
-
-/** A document has no metadata worth tapping into until it has been parsed. */
-export function hasParsedMetadata(document: ProcessableDocumentLike) {
-  const state = documentRowState(document);
-  return state === "ready";
-}

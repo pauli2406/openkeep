@@ -49,12 +49,6 @@ export function useOfflineArchive() {
     releaseCachedFile: async () => {},
     maxBytes: 256 * 1024 * 1024,
     setMaxBytes: async () => {},
-    getCacheSummary: async () => ({
-      documentCount: cached.length,
-      fileStorageBytes: 18_452_119,
-      lastCachedAt: "2026-03-20T08:12:00.000Z",
-      revision: "2026-03-20T08:12:00.000Z",
-    }),
   };
 }
 

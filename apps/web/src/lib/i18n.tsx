@@ -111,16 +111,7 @@ export type TranslationKey =
   | "shared.correspondentUnresolved"
   | "shared.classificationAmbiguous"
   | "shared.document"
-  | "shared.deselectDocument"
-  | "shared.selectDocument"
-  | "shared.selected"
-  | "shared.select"
   | "shared.noDocuments"
-  | "shared.daysLeft"
-  | "shared.daysOverdue"
-  | "shared.open"
-  | "shared.due"
-  | "shared.noDeadlines"
   | "shared.sparklineLabel"
   | "shared.noActivity"
   | "groups.loadError"
@@ -231,11 +222,9 @@ export type TranslationKey =
   | "offline.uploadDisabled"
   | "offline.askDisabled"
   | "root.theme.toggle"
-  | "root.nav.dashboard"
   | "root.nav.documents"
   | "root.nav.review"
   | "root.nav.taxes"
-  | "taxes.eyebrow"
   | "taxes.title"
   | "taxes.description"
   | "taxes.yearPicker"
@@ -259,28 +248,18 @@ export type TranslationKey =
   | "taxes.exporting"
   | "taxes.exportFailed"
   | "omnibar.goTaxes"
-  | "root.nav.search"
-  | "root.nav.upload"
   | "root.nav.settings"
-  | "root.nav.logout"
-  | "root.menu.open"
-  | "root.menu.close"
-  | "login.description"
   | "login.email"
   | "login.password"
-  | "login.signIn"
   | "login.signingIn"
   | "login.needSetup"
   | "login.goToSetup"
-  | "setup.title"
-  | "setup.description"
   | "setup.displayName"
   | "setup.yourName"
   | "setup.email"
   | "setup.password"
   | "setup.passwordMin"
   | "setup.confirmPassword"
-  | "setup.createAccount"
   | "setup.creatingAccount"
   | "setup.alreadySetup"
   | "setup.signIn"
@@ -288,13 +267,6 @@ export type TranslationKey =
   | "setup.errorPasswordsMatch"
   | "settings.title"
   | "settings.subtitle"
-  | "settings.userProfile"
-  | "settings.accountInfo"
-  | "settings.displayName"
-  | "settings.email"
-  | "settings.role"
-  | "settings.owner"
-  | "settings.user"
   | "settings.languagePreferences"
   | "settings.languagePreferencesDescription"
   | "settings.uiLanguage"
@@ -308,7 +280,6 @@ export type TranslationKey =
   | "settings.emailDigestDescription"
   | "settings.preferencesSaved"
   | "settings.preferencesSaveFailed"
-  | "settings.unknown"
   | "settings.failedToFetchTokens"
   | "settings.failedToCreateToken"
   | "settings.failedToDeleteToken"
@@ -334,21 +305,9 @@ export type TranslationKey =
   | "settings.expires"
   | "settings.noExpiry"
   | "settings.delete"
-  | "settings.deleteConfirm"
-  | "settings.yes"
-  | "settings.no"
   | "settings.tokenNamePlaceholder"
-  | "settings.taxonomyManagement"
-  | "settings.taxonomyManagementDescription"
-  | "settings.tags"
-  | "settings.tagsDescription"
-  | "settings.correspondents"
-  | "settings.correspondentsDescription"
-  | "settings.documentTypes"
-  | "settings.documentTypesDescription"
   | "settings.failedToLoadTags"
   | "settings.failedToLoadCategories"
-  | "settings.failedToCreateCategory"
   | "settings.failedToRenameCategory"
   | "settings.failedToDeleteCategory"
   | "settings.categoriesNoMerge"
@@ -371,19 +330,6 @@ export type TranslationKey =
   | "settings.failedToMergeTag"
   | "settings.failedToMergeCorrespondent"
   | "settings.failedToMergeDocumentType"
-  | "settings.add"
-  | "settings.save"
-  | "settings.edit"
-  | "settings.merge"
-  | "settings.nameSuffix"
-  | "settings.mergeInto"
-  | "settings.selectTarget"
-  | "settings.confirmMerge"
-  | "settings.createItemPlaceholder"
-  | "settings.createItemFailed"
-  | "settings.loadItemsFailed"
-  | "settings.noItemsCreated"
-  | "settings.updateItemFailed"
   | "settings.archivePortability"
   | "settings.archivePortabilityDescription"
   | "settings.exportSnapshot"
@@ -437,7 +383,6 @@ export type TranslationKey =
   | "settings.failedToLoadScanResultDetails"
   | "settings.failedToExportArchive"
   | "settings.failedToImportArchive"
-  | "settings.failedToFetchStatus"
   | "settings.processingActivity"
   | "settings.processingActivityDescription"
   | "settings.loadingProcessingStatus"
@@ -461,24 +406,10 @@ export type TranslationKey =
   | "settings.secondsAgo"
   | "settings.minutesAgo"
   | "settings.hoursAgo"
-  | "settings.aiProviders"
-  | "settings.aiProvidersDescription"
-  | "settings.loadingProviderConfiguration"
-  | "settings.unableToLoadProviderConfiguration"
-  | "settings.chatModel"
-  | "settings.active"
-  | "settings.noChatProviderConfigured"
-  | "settings.chatProviders"
   | "settings.configured"
   | "settings.notConfigured"
-  | "settings.embeddingProviders"
-  | "settings.available"
-  | "settings.parseProviders"
-  | "settings.fallback"
-  | "settings.processingMode"
   | "settings.pendingReview"
   | "settings.failedToFetchHealth"
-  | "settings.failedToFetchProviders"
   | "settings.failedToFetchReadiness"
   | "settings.systemHealth"
   | "settings.systemHealthDescription"
@@ -517,28 +448,11 @@ export type TranslationKey =
   | "import.page"
   | "import.lastScan"
   | "import.pickedUpToday"
-  | "upload.remove"
-  | "upload.titleOverrideOptional"
-  | "upload.autoDetectedFromContent"
-  | "upload.clearAll"
-  | "upload.uploading"
-  | "upload.file"
-  | "upload.files"
-  | "upload.complete"
-  | "upload.documentWas"
-  | "upload.documentsWere"
-  | "upload.uploadedSuccessfully"
-  | "upload.failed"
-  | "upload.viewDocuments"
-  | "upload.uploadMore"
-  | "today.title"
-  | "today.due"
   | "today.task"
   | "today.openTasks"
   | "today.overdue"
   | "today.thisMonth"
   | "today.invoices"
-  | "today.addFilter"
   | "today.sortedBy"
   | "today.dueDate"
   | "today.openCount"
@@ -549,7 +463,6 @@ export type TranslationKey =
   | "today.confirmAndFile"
   | "today.openDocument"
   | "today.openHint"
-  | "today.confirmHint"
   | "today.nextHint"
   | "today.issueDate"
   | "today.reference"
@@ -568,7 +481,6 @@ export type TranslationKey =
   | "filters.uncategorized"
   | "groups.byCorrespondents"
   | "groups.byCategories"
-  | "groups.categoriesCaption"
   | "filters.date"
   | "filters.dateFrom"
   | "filters.dateTo"
@@ -579,8 +491,6 @@ export type TranslationKey =
   | "filters.noMatches"
   | "filters.chipSearch"
   | "groups.empty"
-  | "groups.groupedBy"
-  | "groups.caption"
   | "timeline.empty"
   | "timeline.emptyMonth"
   | "timeline.loadingMonth"
@@ -589,7 +499,6 @@ export type TranslationKey =
   | "documentDetail.needsReview"
   | "documentDetail.original"
   | "documentDetail.searchablePdf"
-  | "documentDetail.confirm"
   | "documentDetail.fields"
   | "documentDetail.removeTag"
   | "documentDetail.addTag"
@@ -604,7 +513,6 @@ export type TranslationKey =
   | "documentDetail.pages"
   | "documentDetail.chunks"
   | "documentDetail.discard"
-  | "documentDetail.page"
   | "documentDetail.zoomIn"
   | "documentDetail.zoomOut"
   | "documentDetail.qa"
@@ -651,34 +559,21 @@ export type TranslationKey =
   | "documents.bulkExport"
   | "documents.bulkDelete"
   | "documents.clearSelection"
-  | "dashboard.noTasksInView"
   | "dashboard.correspondent"
   | "dashboard.document"
-  | "dashboard.whatToDo"
   | "dashboard.amount"
   | "dashboard.deadline"
-  | "dashboard.action"
   | "dashboard.unfiled"
-  | "dashboard.documentFallback"
-  | "dashboard.overdueDays"
-  | "dashboard.daysLeft"
-  | "dashboard.saving"
-  | "dashboard.done"
   | "dashboard.failedToCompleteTask"
   | "dashboard.loadingAtlas"
   | "dashboard.failedToLoadInsights"
   | "dashboard.retry"
-  | "dashboard.pendingReview"
   | "documentDetail.loadDoc"
   | "documentDetail.loadText"
   | "documentDetail.loadHistory"
   | "documentDetail.backToDocuments"
   | "documentDetail.notFound"
   | "documentDetail.returnToDocuments"
-  | "documentDetail.documents"
-  | "documentDetail.pendingReview"
-  | "documentDetail.reviewResolved"
-  | "documentDetail.preview"
   | "documentDetail.ocrText"
   | "documentDetail.intelligence"
   | "documentDetail.details"
@@ -705,7 +600,6 @@ export type TranslationKey =
   | "documentDetail.summaryRegenerate"
   | "documentDetail.summaryFailed"
   | "documentDetail.summaryStreamEnded"
-  | "documentDetail.titleCandidate"
   | "documentDetail.provider"
   | "documentDetail.typeSpecificFields"
   | "documentDetail.noExtractedFields"
@@ -724,26 +618,13 @@ export type TranslationKey =
   | "documentDetail.providerOrder"
   | "documentDetail.documentHistory"
   | "documentDetail.noAuditEvents"
-  | "documentDetail.metadata"
-  | "documentDetail.edit"
   | "documentDetail.save"
   | "documentDetail.failedToSaveChanges"
   | "documentDetail.savingWillLock"
   | "documentDetail.lockedFieldsSticky"
-  | "documentDetail.changedFieldsSticky"
   | "documentDetail.title"
-  | "documentDetail.selectCorrespondent"
-  | "documentDetail.noCorrespondent"
-  | "documentDetail.addNewCorrespondent"
-  | "documentDetail.add"
-  | "documentDetail.createCorrespondentHelp"
   | "documentDetail.failedToCreateCorrespondent"
-  | "documentDetail.savingWillLockField"
-  | "documentDetail.unknown"
   | "documentDetail.documentType"
-  | "documentDetail.selectDocumentType"
-  | "documentDetail.noDocumentType"
-  | "documentDetail.unclassified"
   | "documentDetail.issueDate"
   | "documentDetail.currency"
   | "documentDetail.unlock"
@@ -757,41 +638,18 @@ export type TranslationKey =
   | "documentDetail.framework"
   | "documentDetail.status"
   | "documentDetail.system"
-  | "documentDetail.noTags"
-  | "documentDetail.taxonomyOptionsLoadFailed"
-  | "documentDetail.manualOverrides"
-  | "documentDetail.none"
-  | "documentDetail.removed"
-  | "documentDetail.lockedField"
-  | "documentDetail.lockedFields"
-  | "documentDetail.stickyOverrideHint"
-  | "documentDetail.clear"
   | "documentDetail.failedToClearOverride"
   | "documentDetail.confidence"
-  | "documentDetail.processingStatus"
-  | "documentDetail.embeddingStatus"
   | "documentDetail.ocrProvider"
-  | "documentDetail.embeddingModel"
-  | "documentDetail.created"
-  | "documentDetail.processed"
-  | "documentDetail.documentClass"
-  | "documentDetail.requiredFields"
-  | "documentDetail.missingFields"
-  | "documentDetail.threshold"
   | "documentDetail.resolveReview"
   | "documentDetail.requeue"
   | "documentDetail.failedToResolveReview"
   | "documentDetail.failedToRequeue"
-  | "documentDetail.actions"
-  | "documentDetail.reprocessDocument"
   | "documentDetail.failedToReprocessDocument"
   | "documentDetail.downloadOriginal"
   | "documentDetail.downloadSearchable"
   | "documentDetail.downloadFailed"
-  | "documentDetail.deleteDocument"
-  | "documentDetail.cannotDeleteWhileProcessing"
   | "documentDetail.failedToDeleteDocument"
-  | "documentDetail.lastProcessingError"
   | "documentDetail.reprocessDialogTitle"
   | "documentDetail.reprocessDialogDescription"
   | "documentDetail.selectProvider"
@@ -812,17 +670,7 @@ export type TranslationKey =
   | "documentDetail.holderName"
   | "documentDetail.issuingAuthority"
   | "documentDetail.tags"
-  | "documentDetail.filterTags"
-  | "documentDetail.selectedTags"
-  | "documentDetail.searchAddTag"
-  | "documentDetail.matchingTags"
-  | "documentDetail.createTag"
-  | "documentDetail.savingWillLockAmountFields"
-  | "documentDetail.savingWillLockTagSelection"
   | "documentDetail.failedToCreateTag"
-  | "documentDetail.allMatchingTagsSelected"
-  | "documentDetail.noTagsMatchFilter"
-  | "documentDetail.noTagsAvailable"
   | "documentDetail.askAboutDocument"
   | "documentDetail.clearHistory"
   | "documentDetail.referencedExcerpts"
@@ -936,16 +784,7 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "shared.correspondentUnresolved": "Correspondent unresolved",
     "shared.classificationAmbiguous": "Classification ambiguous",
     "shared.document": "Document",
-    "shared.deselectDocument": "Deselect {title}",
-    "shared.selectDocument": "Select {title}",
-    "shared.selected": "Selected",
-    "shared.select": "Select",
     "shared.noDocuments": "No documents found for the current selection.",
-    "shared.daysLeft": "{days}d left",
-    "shared.daysOverdue": "{days}d overdue",
-    "shared.open": "Open",
-    "shared.due": "due",
-    "shared.noDeadlines": "No deadlines in view",
     "shared.sparklineLabel": "Monthly activity sparkline",
     "shared.noActivity": "No monthly activity yet",
     "groups.loadError": "Could not load the groups.",
@@ -1058,11 +897,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
       "Importing needs a live archive connection. This archive is open read-only from its offline copy.",
     "offline.askDisabled": "AI answers need a live archive connection.",
     "root.theme.toggle": "Toggle theme",
-    "root.nav.dashboard": "Dashboard",
     "root.nav.documents": "Documents",
     "root.nav.review": "Review",
     "root.nav.taxes": "Taxes",
-    "taxes.eyebrow": "Tax Year",
     "taxes.title": "Tax year {year}",
     "taxes.description":
       "Everything that belongs to this tax year, grouped the way an accountant thinks. Membership follows the tax tag and the tax document types — remove the tag on a document to take it out.",
@@ -1086,28 +923,18 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "taxes.export": "Export year",
     "taxes.exporting": "Exporting…",
     "taxes.exportFailed": "Export failed. Try again.",
-    "root.nav.search": "Search",
-    "root.nav.upload": "Upload",
     "root.nav.settings": "Settings",
-    "root.nav.logout": "Logout",
-    "root.menu.open": "Open menu",
-    "root.menu.close": "Close menu",
-    "login.description": "Sign in to your document archive",
     "login.email": "Email",
     "login.password": "Password",
-    "login.signIn": "Sign in",
     "login.signingIn": "Signing in...",
     "login.needSetup": "Need to set up?",
     "login.goToSetup": "Go to setup",
-    "setup.title": "Create your account",
-    "setup.description": "Set up the initial owner account for your OpenKeep archive",
     "setup.displayName": "Display name",
     "setup.yourName": "Your name",
     "setup.email": "Email",
     "setup.password": "Password",
     "setup.passwordMin": "Minimum 12 characters",
     "setup.confirmPassword": "Confirm password",
-    "setup.createAccount": "Create account",
     "setup.creatingAccount": "Creating account...",
     "setup.alreadySetup": "Already set up?",
     "setup.signIn": "Sign in",
@@ -1115,13 +942,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "setup.errorPasswordsMatch": "Passwords do not match",
     "settings.title": "Settings",
     "settings.subtitle": "Manage your account and system configuration",
-    "settings.userProfile": "User Profile",
-    "settings.accountInfo": "Your account information",
-    "settings.displayName": "Display Name",
-    "settings.email": "Email",
-    "settings.role": "Role",
-    "settings.owner": "Owner",
-    "settings.user": "User",
     "settings.languagePreferences": "Language Preferences",
     "settings.languagePreferencesDescription": "Choose the app language and how AI should process and answer.",
     "settings.uiLanguage": "UI language",
@@ -1135,7 +955,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.emailDigestDescription": "One email a day listing overdue, due-today, and upcoming deadlines. Requires the server to have SMTP configured.",
     "settings.preferencesSaved": "Preferences saved.",
     "settings.preferencesSaveFailed": "Failed to save preferences.",
-    "settings.unknown": "Unknown",
     "settings.failedToFetchTokens": "Failed to fetch tokens",
     "settings.failedToCreateToken": "Failed to create token",
     "settings.failedToDeleteToken": "Failed to delete token",
@@ -1161,21 +980,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.expires": "Expires",
     "settings.noExpiry": "No expiry",
     "settings.delete": "Delete",
-    "settings.deleteConfirm": "Delete?",
-    "settings.yes": "Yes",
-    "settings.no": "No",
     "settings.tokenNamePlaceholder": "e.g. CI/CD Pipeline",
-    "settings.taxonomyManagement": "Taxonomy Management",
-    "settings.taxonomyManagementDescription": "Curate AI-generated labels for tags, correspondents, and document types.",
-    "settings.tags": "Tags",
-    "settings.tagsDescription": "Lightweight categories used across the archive.",
-    "settings.correspondents": "Correspondents",
-    "settings.correspondentsDescription": "Organizations and people detected as senders or counterparties.",
-    "settings.documentTypes": "Document Types",
-    "settings.documentTypesDescription": "Stable type labels such as invoice, contract, or statement.",
     "settings.failedToLoadTags": "Failed to load tags",
     "settings.failedToLoadCategories": "Failed to load categories.",
-    "settings.failedToCreateCategory": "Failed to create the category.",
     "settings.failedToRenameCategory": "Failed to rename the category.",
     "settings.failedToDeleteCategory": "Failed to delete the category.",
     "settings.categoriesNoMerge": "Categories cannot be merged.",
@@ -1198,19 +1005,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.failedToMergeTag": "Failed to merge tag",
     "settings.failedToMergeCorrespondent": "Failed to merge correspondent",
     "settings.failedToMergeDocumentType": "Failed to merge document type",
-    "settings.add": "Add",
-    "settings.save": "Save",
-    "settings.edit": "Edit",
-    "settings.merge": "Merge",
-    "settings.nameSuffix": "name",
-    "settings.mergeInto": "Merge Into",
-    "settings.selectTarget": "Select target",
-    "settings.confirmMerge": "Confirm Merge",
-    "settings.createItemPlaceholder": "Enter a name",
-    "settings.createItemFailed": "Failed to create item.",
-    "settings.loadItemsFailed": "Failed to load items.",
-    "settings.noItemsCreated": "No items created yet.",
-    "settings.updateItemFailed": "Failed to update item.",
     "settings.archivePortability": "Archive Portability",
     "settings.archivePortabilityDescription": "Export snapshots, restore them, and trigger watch-folder ingestion.",
     "settings.exportSnapshot": "Export Snapshot",
@@ -1264,7 +1058,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.failedToLoadScanResultDetails": "Failed to load scan result details",
     "settings.failedToExportArchive": "Failed to export archive",
     "settings.failedToImportArchive": "Failed to import archive",
-    "settings.failedToFetchStatus": "Failed to fetch status",
     "settings.processingActivity": "Processing Activity",
     "settings.processingActivityDescription": "Queue depths, document status breakdown, and recent jobs",
     "settings.loadingProcessingStatus": "Loading processing status...",
@@ -1288,24 +1081,10 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.secondsAgo": "s ago",
     "settings.minutesAgo": "m ago",
     "settings.hoursAgo": "h ago",
-    "settings.aiProviders": "AI & Providers",
-    "settings.aiProvidersDescription": "Configured AI providers for chat, embeddings, and document parsing",
-    "settings.loadingProviderConfiguration": "Loading provider configuration...",
-    "settings.unableToLoadProviderConfiguration": "Unable to load provider configuration",
-    "settings.chatModel": "Chat Model",
-    "settings.active": "active",
-    "settings.noChatProviderConfigured": "No chat provider configured. Set `ACTIVE_CHAT_PROVIDER` with matching provider credentials, or configure any supported chat provider key.",
-    "settings.chatProviders": "Chat Providers",
     "settings.configured": "configured",
     "settings.notConfigured": "not configured",
-    "settings.embeddingProviders": "Embedding Providers",
-    "settings.available": "available",
-    "settings.parseProviders": "Parse Providers",
-    "settings.fallback": "fallback",
-    "settings.processingMode": "Processing Mode",
     "settings.pendingReview": "Pending Review",
     "settings.failedToFetchHealth": "Failed to fetch health",
-    "settings.failedToFetchProviders": "Failed to fetch providers",
     "settings.failedToFetchReadiness": "Failed to fetch readiness",
     "settings.systemHealth": "System Health",
     "settings.systemHealthDescription": "Server status and readiness checks",
@@ -1344,28 +1123,11 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "import.page": "page",
     "import.lastScan": "last scan",
     "import.pickedUpToday": "picked up today",
-    "upload.remove": "Remove",
-    "upload.titleOverrideOptional": "Title override (optional)",
-    "upload.autoDetectedFromContent": "Auto-detected from content",
-    "upload.clearAll": "Clear all",
-    "upload.uploading": "Uploading...",
-    "upload.file": "file",
-    "upload.files": "files",
-    "upload.complete": "Upload complete",
-    "upload.documentWas": "document was",
-    "upload.documentsWere": "documents were",
-    "upload.uploadedSuccessfully": "uploaded successfully",
-    "upload.failed": "failed",
-    "upload.viewDocuments": "View documents",
-    "upload.uploadMore": "Upload more",
-    "today.title": "Today",
-    "today.due": "Due",
     "today.task": "Task",
     "today.openTasks": "Open tasks",
     "today.overdue": "Overdue",
     "today.thisMonth": "This month",
     "today.invoices": "Invoices",
-    "today.addFilter": "+ Filter",
     "today.sortedBy": "Sorted by",
     "today.dueDate": "due date",
     "today.openCount": "open",
@@ -1376,7 +1138,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "today.confirmAndFile": "Confirm and file",
     "today.openDocument": "Open document",
     "today.openHint": "open",
-    "today.confirmHint": "confirm",
     "today.nextHint": "next",
     "today.issueDate": "Issue date",
     "today.reference": "Reference",
@@ -1395,7 +1156,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "filters.uncategorized": "Uncategorized",
     "groups.byCorrespondents": "Correspondents",
     "groups.byCategories": "Categories",
-    "groups.categoriesCaption": "Life domains, sized by document count. Click a block to open its documents.",
     "filters.date": "Date",
     "filters.dateFrom": "From",
     "filters.dateTo": "To",
@@ -1406,8 +1166,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "filters.noMatches": "No matches",
     "filters.chipSearch": "Search",
     "groups.empty": "No correspondents match the current filters.",
-    "groups.groupedBy": "Grouped by correspondent",
-    "groups.caption": "Block size is document count.",
     "timeline.empty": "No dated documents match the current filters.",
     "timeline.emptyMonth": "No documents in this month.",
     "timeline.loadingMonth": "Loading month",
@@ -1416,7 +1174,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.needsReview": "Needs review",
     "documentDetail.original": "Original",
     "documentDetail.searchablePdf": "Searchable PDF",
-    "documentDetail.confirm": "Confirm",
     "documentDetail.fields": "Fields",
     "documentDetail.removeTag": "Remove tag",
     "documentDetail.addTag": "Add tag…",
@@ -1431,7 +1188,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.pages": "Pages",
     "documentDetail.chunks": "Chunks",
     "documentDetail.discard": "Discard",
-    "documentDetail.page": "Page",
     "documentDetail.zoomIn": "Zoom in",
     "documentDetail.zoomOut": "Zoom out",
     "documentDetail.qa": "Q&A",
@@ -1479,34 +1235,21 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documents.bulkExport": "Export",
     "documents.bulkDelete": "Delete",
     "documents.clearSelection": "Clear",
-    "dashboard.noTasksInView": "No tasks in view",
     "dashboard.correspondent": "Correspondent",
     "dashboard.document": "Document",
-    "dashboard.whatToDo": "What to do",
     "dashboard.amount": "Amount",
     "dashboard.deadline": "Deadline",
-    "dashboard.action": "Action",
     "dashboard.unfiled": "Unfiled",
-    "dashboard.documentFallback": "Document",
-    "dashboard.overdueDays": "d overdue",
-    "dashboard.daysLeft": "d left",
-    "dashboard.saving": "Saving...",
-    "dashboard.done": "Done",
     "dashboard.failedToCompleteTask": "Failed to complete task",
     "dashboard.loadingAtlas": "Loading…",
     "dashboard.failedToLoadInsights": "Failed to load dashboard insights. Please try again.",
     "dashboard.retry": "Retry",
-    "dashboard.pendingReview": "Pending Review",
     "documentDetail.loadDoc": "Failed to load document",
     "documentDetail.loadText": "Failed to load document text",
     "documentDetail.loadHistory": "Failed to load document history",
     "documentDetail.backToDocuments": "Back to Documents",
     "documentDetail.notFound": "Document not found",
     "documentDetail.returnToDocuments": "Return to Documents",
-    "documentDetail.documents": "Documents",
-    "documentDetail.pendingReview": "Pending Review",
-    "documentDetail.reviewResolved": "Review Resolved",
-    "documentDetail.preview": "Preview",
     "documentDetail.ocrText": "OCR Text",
     "documentDetail.intelligence": "Intelligence",
     "documentDetail.details": "Details",
@@ -1533,7 +1276,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.summaryRegenerate": "Regenerate",
     "documentDetail.summaryFailed": "The summary could not be generated.",
     "documentDetail.summaryStreamEnded": "The archive ended the summary stream unexpectedly.",
-    "documentDetail.titleCandidate": "Title candidate",
     "documentDetail.provider": "Provider",
     "documentDetail.typeSpecificFields": "Type-specific Fields",
     "documentDetail.noExtractedFields": "No extracted fields available.",
@@ -1552,26 +1294,13 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.providerOrder": "Provider order",
     "documentDetail.documentHistory": "Document History",
     "documentDetail.noAuditEvents": "No audit events recorded for this document yet.",
-    "documentDetail.metadata": "Metadata",
-    "documentDetail.edit": "Edit",
     "documentDetail.save": "Save",
     "documentDetail.failedToSaveChanges": "Failed to save changes.",
     "documentDetail.savingWillLock": "Saving will lock",
     "documentDetail.lockedFieldsSticky": "Already locked fields stay overridden until you clear them.",
-    "documentDetail.changedFieldsSticky": "Only the fields you change will become sticky manual overrides.",
     "documentDetail.title": "Title",
-    "documentDetail.selectCorrespondent": "Select correspondent",
-    "documentDetail.noCorrespondent": "No correspondent",
-    "documentDetail.addNewCorrespondent": "Add a new correspondent",
-    "documentDetail.add": "Add",
-    "documentDetail.createCorrespondentHelp": "Create a new correspondent here if it is not in the list.",
     "documentDetail.failedToCreateCorrespondent": "Failed to create correspondent.",
-    "documentDetail.savingWillLockField": "Saving will lock this field.",
-    "documentDetail.unknown": "Unknown",
     "documentDetail.documentType": "Document Type",
-    "documentDetail.selectDocumentType": "Select document type",
-    "documentDetail.noDocumentType": "No document type",
-    "documentDetail.unclassified": "Unclassified",
     "documentDetail.issueDate": "Issue Date",
     "documentDetail.currency": "Currency",
     "documentDetail.unlock": "Unlock",
@@ -1585,41 +1314,18 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.framework": "Framework",
     "documentDetail.status": "Status",
     "documentDetail.system": "System",
-    "documentDetail.noTags": "No tags",
-    "documentDetail.taxonomyOptionsLoadFailed": "Failed to load taxonomy options for manual overrides.",
-    "documentDetail.manualOverrides": "Manual Overrides",
-    "documentDetail.none": "None",
-    "documentDetail.removed": "Removed",
-    "documentDetail.lockedField": "field locked",
-    "documentDetail.lockedFields": "fields locked",
-    "documentDetail.stickyOverrideHint": "Edits to supported fields create sticky manual overrides that survive reprocessing.",
-    "documentDetail.clear": "Clear",
     "documentDetail.failedToClearOverride": "Failed to clear manual override.",
     "documentDetail.confidence": "Confidence",
-    "documentDetail.processingStatus": "Processing Status",
-    "documentDetail.embeddingStatus": "Embedding Status",
     "documentDetail.ocrProvider": "OCR Provider",
-    "documentDetail.embeddingModel": "Embedding Model",
-    "documentDetail.created": "Created",
-    "documentDetail.processed": "Processed",
-    "documentDetail.documentClass": "Document Class",
-    "documentDetail.requiredFields": "Required Fields:",
-    "documentDetail.missingFields": "Missing Fields:",
-    "documentDetail.threshold": "threshold",
     "documentDetail.resolveReview": "Resolve Review",
     "documentDetail.requeue": "Requeue",
     "documentDetail.failedToResolveReview": "Failed to resolve review.",
     "documentDetail.failedToRequeue": "Failed to requeue document.",
-    "documentDetail.actions": "Actions",
-    "documentDetail.reprocessDocument": "Reprocess Document",
     "documentDetail.failedToReprocessDocument": "Failed to reprocess document.",
     "documentDetail.downloadOriginal": "Download Original",
     "documentDetail.downloadSearchable": "Download Searchable PDF",
     "documentDetail.downloadFailed": "The document could not be downloaded.",
-    "documentDetail.deleteDocument": "Delete Document",
-    "documentDetail.cannotDeleteWhileProcessing": "Documents cannot be deleted while processing is in progress.",
     "documentDetail.failedToDeleteDocument": "Failed to delete document.",
-    "documentDetail.lastProcessingError": "Last Processing Error",
     "documentDetail.reprocessDialogTitle": "Reprocess Document",
     "documentDetail.reprocessDialogDescription": "Choose the OCR provider to use for reprocessing.",
     "documentDetail.selectProvider": "Select provider",
@@ -1640,17 +1346,7 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.holderName": "Holder Name",
     "documentDetail.issuingAuthority": "Issuing Authority",
     "documentDetail.tags": "Tags",
-    "documentDetail.filterTags": "Filter tags...",
-    "documentDetail.selectedTags": "Selected tags",
-    "documentDetail.searchAddTag": "Search to add an existing tag or create a new one.",
-    "documentDetail.matchingTags": "Matching tags",
-    "documentDetail.createTag": "Create tag",
-    "documentDetail.savingWillLockAmountFields": "Saving will lock the amount fields you changed.",
-    "documentDetail.savingWillLockTagSelection": "Saving will lock the tag selection.",
     "documentDetail.failedToCreateTag": "Failed to create tag.",
-    "documentDetail.allMatchingTagsSelected": "All matching tags are already selected.",
-    "documentDetail.noTagsMatchFilter": "No tags match the current filter.",
-    "documentDetail.noTagsAvailable": "No tags available.",
     "documentDetail.askAboutDocument": "Ask about this document",
     "documentDetail.clearHistory": "Clear history",
     "documentDetail.referencedExcerpts": "Referenced excerpts",
@@ -1763,16 +1459,7 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "shared.correspondentUnresolved": "Absender ungeklärt",
     "shared.classificationAmbiguous": "Einordnung unklar",
     "shared.document": "Dokument",
-    "shared.deselectDocument": "Auswahl von {title} aufheben",
-    "shared.selectDocument": "{title} auswählen",
-    "shared.selected": "Ausgewählt",
-    "shared.select": "Auswählen",
     "shared.noDocuments": "Für die aktuelle Auswahl wurden keine Dokumente gefunden.",
-    "shared.daysLeft": "noch {days} T.",
-    "shared.daysOverdue": "{days} T. überfällig",
-    "shared.open": "Offen",
-    "shared.due": "fällig",
-    "shared.noDeadlines": "Keine Fristen in Sicht",
     "shared.sparklineLabel": "Verlauf der monatlichen Aktivität",
     "shared.noActivity": "Noch keine monatliche Aktivität",
     "groups.loadError": "Die Gruppen konnten nicht geladen werden.",
@@ -1885,11 +1572,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
       "Der Import benötigt eine aktive Archivverbindung. Dieses Archiv ist schreibgeschützt aus der Offline-Kopie geöffnet.",
     "offline.askDisabled": "KI-Antworten benötigen eine aktive Archivverbindung.",
     "root.theme.toggle": "Design wechseln",
-    "root.nav.dashboard": "Dashboard",
     "root.nav.documents": "Dokumente",
     "root.nav.review": "Prüfung",
     "root.nav.taxes": "Steuern",
-    "taxes.eyebrow": "Steuerjahr",
     "taxes.title": "Steuerjahr {year}",
     "taxes.description":
       "Alles, was zu diesem Steuerjahr gehört, gruppiert wie ein Steuerberater denkt. Die Zugehörigkeit folgt dem Steuer-Tag und den Steuer-Dokumenttypen — entferne das Tag an einem Dokument, um es herauszunehmen.",
@@ -1913,28 +1598,18 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "taxes.export": "Jahr exportieren",
     "taxes.exporting": "Exportiere…",
     "taxes.exportFailed": "Export fehlgeschlagen. Bitte erneut versuchen.",
-    "root.nav.search": "Suche",
-    "root.nav.upload": "Hochladen",
     "root.nav.settings": "Einstellungen",
-    "root.nav.logout": "Abmelden",
-    "root.menu.open": "Menü öffnen",
-    "root.menu.close": "Menü schließen",
-    "login.description": "Melde dich bei deinem Dokumentenarchiv an",
     "login.email": "E-Mail",
     "login.password": "Passwort",
-    "login.signIn": "Anmelden",
     "login.signingIn": "Anmeldung läuft...",
     "login.needSetup": "Noch nicht eingerichtet?",
     "login.goToSetup": "Zur Einrichtung",
-    "setup.title": "Konto erstellen",
-    "setup.description": "Richte das erste Owner-Konto für dein OpenKeep-Archiv ein",
     "setup.displayName": "Anzeigename",
     "setup.yourName": "Dein Name",
     "setup.email": "E-Mail",
     "setup.password": "Passwort",
     "setup.passwordMin": "Mindestens 12 Zeichen",
     "setup.confirmPassword": "Passwort bestätigen",
-    "setup.createAccount": "Konto erstellen",
     "setup.creatingAccount": "Konto wird erstellt...",
     "setup.alreadySetup": "Bereits eingerichtet?",
     "setup.signIn": "Anmelden",
@@ -1942,13 +1617,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "setup.errorPasswordsMatch": "Die Passworte stimmen nicht uberein",
     "settings.title": "Einstellungen",
     "settings.subtitle": "Verwalte dein Konto und die Systemkonfiguration",
-    "settings.userProfile": "Benutzerprofil",
-    "settings.accountInfo": "Deine Kontoinformationen",
-    "settings.displayName": "Anzeigename",
-    "settings.email": "E-Mail",
-    "settings.role": "Rolle",
-    "settings.owner": "Owner",
-    "settings.user": "Benutzer",
     "settings.languagePreferences": "Spracheinstellungen",
     "settings.languagePreferencesDescription": "Wähle die App-Sprache und wie die KI verarbeiten und antworten soll.",
     "settings.uiLanguage": "App-Sprache",
@@ -1962,7 +1630,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.emailDigestDescription": "Eine E-Mail pro Tag mit überfälligen, heute fälligen und anstehenden Fristen. Setzt konfiguriertes SMTP auf dem Server voraus.",
     "settings.preferencesSaved": "Einstellungen gespeichert.",
     "settings.preferencesSaveFailed": "Einstellungen konnten nicht gespeichert werden.",
-    "settings.unknown": "Unbekannt",
     "settings.failedToFetchTokens": "Token konnten nicht geladen werden",
     "settings.failedToCreateToken": "Token konnte nicht erstellt werden",
     "settings.failedToDeleteToken": "Token konnte nicht gelöscht werden",
@@ -1988,21 +1655,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.expires": "Läuft ab",
     "settings.noExpiry": "Kein Ablaufdatum",
     "settings.delete": "Löschen",
-    "settings.deleteConfirm": "Löschen?",
-    "settings.yes": "Ja",
-    "settings.no": "Nein",
     "settings.tokenNamePlaceholder": "z. B. CI/CD Pipeline",
-    "settings.taxonomyManagement": "Taxonomie-Verwaltung",
-    "settings.taxonomyManagementDescription": "Pflege KI-generierte Bezeichnungen für Tags, Korrespondenzen und Dokumenttypen.",
-    "settings.tags": "Tags",
-    "settings.tagsDescription": "Leichte Kategorien, die im gesamten Archiv verwendet werden.",
-    "settings.correspondents": "Korrespondenzen",
-    "settings.correspondentsDescription": "Organisationen und Personen, die als Absender oder Gegenparteien erkannt wurden.",
-    "settings.documentTypes": "Dokumenttypen",
-    "settings.documentTypesDescription": "Stabile Typbezeichnungen wie Rechnung, Vertrag oder Abrechnung.",
     "settings.failedToLoadTags": "Tags konnten nicht geladen werden",
     "settings.failedToLoadCategories": "Kategorien konnten nicht geladen werden.",
-    "settings.failedToCreateCategory": "Die Kategorie konnte nicht angelegt werden.",
     "settings.failedToRenameCategory": "Die Kategorie konnte nicht umbenannt werden.",
     "settings.failedToDeleteCategory": "Die Kategorie konnte nicht gelöscht werden.",
     "settings.categoriesNoMerge": "Kategorien lassen sich nicht zusammenführen.",
@@ -2025,19 +1680,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.failedToMergeTag": "Tag konnte nicht zusammengefuhrt werden",
     "settings.failedToMergeCorrespondent": "Korrespondenz konnte nicht zusammengefuhrt werden",
     "settings.failedToMergeDocumentType": "Dokumenttyp konnte nicht zusammengefuhrt werden",
-    "settings.add": "Hinzufügen",
-    "settings.save": "Speichern",
-    "settings.edit": "Bearbeiten",
-    "settings.merge": "Zusammenführen",
-    "settings.nameSuffix": "Name",
-    "settings.mergeInto": "Zusammenführen in",
-    "settings.selectTarget": "Ziel auswählen",
-    "settings.confirmMerge": "Zusammenführen bestätigen",
-    "settings.createItemPlaceholder": "Name eingeben",
-    "settings.createItemFailed": "Element konnte nicht erstellt werden.",
-    "settings.loadItemsFailed": "Elemente konnten nicht geladen werden.",
-    "settings.noItemsCreated": "Noch keine Elemente erstellt.",
-    "settings.updateItemFailed": "Element konnte nicht aktualisiert werden.",
     "settings.archivePortability": "Archiv-Portabilität",
     "settings.archivePortabilityDescription": "Exportiere Schnappschüsse, stelle sie wieder her und starte die Watch-Folder-Verarbeitung.",
     "settings.exportSnapshot": "Schnappschuss exportieren",
@@ -2091,7 +1733,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.failedToLoadScanResultDetails": "Details des Scan-Ergebnisses konnten nicht geladen werden",
     "settings.failedToExportArchive": "Archiv konnte nicht exportiert werden",
     "settings.failedToImportArchive": "Archiv konnte nicht importiert werden",
-    "settings.failedToFetchStatus": "Status konnte nicht geladen werden",
     "settings.processingActivity": "Verarbeitungsaktivitat",
     "settings.processingActivityDescription": "Queue-Tiefen, Dokumentstatus-Aufschlüsselung und letzte Jobs",
     "settings.loadingProcessingStatus": "Verarbeitungsstatus wird geladen...",
@@ -2115,24 +1756,10 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "settings.secondsAgo": "s her",
     "settings.minutesAgo": "m her",
     "settings.hoursAgo": "h her",
-    "settings.aiProviders": "KI & Anbieter",
-    "settings.aiProvidersDescription": "Konfigurierte KI-Anbieter für Chat, Embeddings und Dokumentverarbeitung",
-    "settings.loadingProviderConfiguration": "Anbieterkonfiguration wird geladen...",
-    "settings.unableToLoadProviderConfiguration": "Anbieterkonfiguration konnte nicht geladen werden",
-    "settings.chatModel": "Chat-Modell",
-    "settings.active": "aktiv",
-    "settings.noChatProviderConfigured": "Kein Chat-Anbieter konfiguriert. Setze `ACTIVE_CHAT_PROVIDER` mit passenden Zugangsdaten oder konfiguriere einen unterstützten Chat-Anbieter.",
-    "settings.chatProviders": "Chat-Anbieter",
     "settings.configured": "konfiguriert",
     "settings.notConfigured": "nicht konfiguriert",
-    "settings.embeddingProviders": "Embedding-Anbieter",
-    "settings.available": "verfügbar",
-    "settings.parseProviders": "Parse-Anbieter",
-    "settings.fallback": "Fallback",
-    "settings.processingMode": "Verarbeitungsmodus",
     "settings.pendingReview": "Prüfung ausstehend",
     "settings.failedToFetchHealth": "Health-Status konnte nicht geladen werden",
-    "settings.failedToFetchProviders": "Anbieter konnten nicht geladen werden",
     "settings.failedToFetchReadiness": "Readiness konnte nicht geladen werden",
     "settings.systemHealth": "Systemzustand",
     "settings.systemHealthDescription": "Serverstatus und Readiness-Prüfungen",
@@ -2171,28 +1798,11 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "import.page": "Seite",
     "import.lastScan": "letzter Scan",
     "import.pickedUpToday": "heute übernommen",
-    "upload.remove": "Entfernen",
-    "upload.titleOverrideOptional": "Titelüberschreibung (optional)",
-    "upload.autoDetectedFromContent": "Automatisch aus dem Inhalt erkannt",
-    "upload.clearAll": "Alle entfernen",
-    "upload.uploading": "Wird hochgeladen...",
-    "upload.file": "Datei",
-    "upload.files": "Dateien",
-    "upload.complete": "Upload abgeschlossen",
-    "upload.documentWas": "Dokument wurde",
-    "upload.documentsWere": "Dokumente wurden",
-    "upload.uploadedSuccessfully": "erfolgreich hochgeladen",
-    "upload.failed": "fehlgeschlagen",
-    "upload.viewDocuments": "Dokumente ansehen",
-    "upload.uploadMore": "Mehr hochladen",
-    "today.title": "Heute",
-    "today.due": "Fällig",
     "today.task": "Aufgabe",
     "today.openTasks": "Offene Aufgaben",
     "today.overdue": "Überfällig",
     "today.thisMonth": "Diesen Monat",
     "today.invoices": "Rechnungen",
-    "today.addFilter": "+ Filter",
     "today.sortedBy": "Sortiert nach",
     "today.dueDate": "Fälligkeit",
     "today.openCount": "offen",
@@ -2203,7 +1813,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "today.confirmAndFile": "Bestätigen und ablegen",
     "today.openDocument": "Dokument öffnen",
     "today.openHint": "öffnen",
-    "today.confirmHint": "bestätigen",
     "today.nextHint": "weiter",
     "today.issueDate": "Ausstellungsdatum",
     "today.reference": "Referenz",
@@ -2222,7 +1831,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "filters.uncategorized": "Ohne Kategorie",
     "groups.byCorrespondents": "Absender",
     "groups.byCategories": "Kategorien",
-    "groups.categoriesCaption": "Lebensbereiche, skaliert nach Dokumentanzahl. Ein Klick öffnet die Dokumente.",
     "filters.date": "Datum",
     "filters.dateFrom": "Von",
     "filters.dateTo": "Bis",
@@ -2233,8 +1841,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "filters.noMatches": "Keine Treffer",
     "filters.chipSearch": "Suche",
     "groups.empty": "Keine Korrespondenten passen zu den Filtern.",
-    "groups.groupedBy": "Nach Korrespondent gruppiert",
-    "groups.caption": "Die Blockgröße zeigt die Anzahl der Dokumente.",
     "timeline.empty": "Keine datierten Dokumente passen zu den Filtern.",
     "timeline.emptyMonth": "Keine Dokumente in diesem Monat.",
     "timeline.loadingMonth": "Monat wird geladen",
@@ -2243,7 +1849,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.needsReview": "Prüfung nötig",
     "documentDetail.original": "Original",
     "documentDetail.searchablePdf": "Durchsuchbares PDF",
-    "documentDetail.confirm": "Bestätigen",
     "documentDetail.fields": "Felder",
     "documentDetail.removeTag": "Schlagwort entfernen",
     "documentDetail.addTag": "Schlagwort hinzufügen…",
@@ -2258,7 +1863,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.pages": "Seiten",
     "documentDetail.chunks": "Chunks",
     "documentDetail.discard": "Verwerfen",
-    "documentDetail.page": "Seite",
     "documentDetail.zoomIn": "Vergrößern",
     "documentDetail.zoomOut": "Verkleinern",
     "documentDetail.qa": "Q&A",
@@ -2306,34 +1910,21 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documents.bulkExport": "Exportieren",
     "documents.bulkDelete": "Löschen",
     "documents.clearSelection": "Aufheben",
-    "dashboard.noTasksInView": "Keine Aufgaben in Ansicht",
     "dashboard.correspondent": "Korrespondenz",
     "dashboard.document": "Dokument",
-    "dashboard.whatToDo": "Aufgabe",
     "dashboard.amount": "Betrag",
     "dashboard.deadline": "Frist",
-    "dashboard.action": "Aktion",
     "dashboard.unfiled": "Nicht zugeordnet",
-    "dashboard.documentFallback": "Dokument",
-    "dashboard.overdueDays": "T überfällig",
-    "dashboard.daysLeft": "T verbleibend",
-    "dashboard.saving": "Wird gespeichert...",
-    "dashboard.done": "Erledigt",
     "dashboard.failedToCompleteTask": "Aufgabe konnte nicht abgeschlossen werden",
     "dashboard.loadingAtlas": "Wird geladen…",
     "dashboard.failedToLoadInsights": "Dashboard-Einblicke konnten nicht geladen werden. Bitte versuche es erneut.",
     "dashboard.retry": "Erneut versuchen",
-    "dashboard.pendingReview": "Prüfung ausstehend",
     "documentDetail.loadDoc": "Dokument konnte nicht geladen werden",
     "documentDetail.loadText": "Dokumenttext konnte nicht geladen werden",
     "documentDetail.loadHistory": "Dokumentverlauf konnte nicht geladen werden",
     "documentDetail.backToDocuments": "Zurück zu Dokumenten",
     "documentDetail.notFound": "Dokument nicht gefunden",
     "documentDetail.returnToDocuments": "Zu Dokumenten zurückkehren",
-    "documentDetail.documents": "Dokumente",
-    "documentDetail.pendingReview": "Prüfung ausstehend",
-    "documentDetail.reviewResolved": "Prüfung abgeschlossen",
-    "documentDetail.preview": "Vorschau",
     "documentDetail.ocrText": "OCR-Text",
     "documentDetail.intelligence": "Intelligenz",
     "documentDetail.details": "Details",
@@ -2360,7 +1951,6 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.summaryRegenerate": "Neu erstellen",
     "documentDetail.summaryFailed": "Die Zusammenfassung konnte nicht erstellt werden.",
     "documentDetail.summaryStreamEnded": "Das Archiv hat den Zusammenfassungs-Stream unerwartet beendet.",
-    "documentDetail.titleCandidate": "Titelvorschlag",
     "documentDetail.provider": "Anbieter",
     "documentDetail.typeSpecificFields": "Typspezifische Felder",
     "documentDetail.noExtractedFields": "Keine extrahierten Felder verfügbar.",
@@ -2379,26 +1969,13 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.providerOrder": "Anbieter-Reihenfolge",
     "documentDetail.documentHistory": "Dokumentverlauf",
     "documentDetail.noAuditEvents": "Für dieses Dokument wurden noch keine Audit-Ereignisse aufgezeichnet.",
-    "documentDetail.metadata": "Metadaten",
-    "documentDetail.edit": "Bearbeiten",
     "documentDetail.save": "Speichern",
     "documentDetail.failedToSaveChanges": "Änderungen konnten nicht gespeichert werden.",
     "documentDetail.savingWillLock": "Speichern sperrt",
     "documentDetail.lockedFieldsSticky": "Bereits gesperrte Felder bleiben überschrieben, bis du sie leerst.",
-    "documentDetail.changedFieldsSticky": "Nur geänderte Felder werden zu dauerhaften manuellen Überschreibungen.",
     "documentDetail.title": "Titel",
-    "documentDetail.selectCorrespondent": "Korrespondenz auswählen",
-    "documentDetail.noCorrespondent": "Keine Korrespondenz",
-    "documentDetail.addNewCorrespondent": "Neue Korrespondenz hinzufügen",
-    "documentDetail.add": "Hinzufügen",
-    "documentDetail.createCorrespondentHelp": "Erstelle hier eine neue Korrespondenz, falls sie nicht in der Liste steht.",
     "documentDetail.failedToCreateCorrespondent": "Korrespondenz konnte nicht erstellt werden.",
-    "documentDetail.savingWillLockField": "Speichern sperrt dieses Feld.",
-    "documentDetail.unknown": "Unbekannt",
     "documentDetail.documentType": "Dokumenttyp",
-    "documentDetail.selectDocumentType": "Dokumenttyp auswählen",
-    "documentDetail.noDocumentType": "Kein Dokumenttyp",
-    "documentDetail.unclassified": "Nicht klassifiziert",
     "documentDetail.issueDate": "Ausstellungsdatum",
     "documentDetail.currency": "Währung",
     "documentDetail.unlock": "Entsperren",
@@ -2412,41 +1989,18 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.framework": "Framework",
     "documentDetail.status": "Status",
     "documentDetail.system": "System",
-    "documentDetail.noTags": "Keine Tags",
-    "documentDetail.taxonomyOptionsLoadFailed": "Taxonomieoptionen für manuelle Überschreibungen konnten nicht geladen werden.",
-    "documentDetail.manualOverrides": "Manuelle Überschreibungen",
-    "documentDetail.none": "Keine",
-    "documentDetail.removed": "Entfernt",
-    "documentDetail.lockedField": "Feld gesperrt",
-    "documentDetail.lockedFields": "Felder gesperrt",
-    "documentDetail.stickyOverrideHint": "Bearbeitungen an unterstützten Feldern erzeugen manuelle Überschreibungen, die eine Neuverarbeitung überstehen.",
-    "documentDetail.clear": "Leeren",
     "documentDetail.failedToClearOverride": "Manuelle Überschreibung konnte nicht entfernt werden.",
     "documentDetail.confidence": "Konfidenz",
-    "documentDetail.processingStatus": "Verarbeitungsstatus",
-    "documentDetail.embeddingStatus": "Embedding-Status",
     "documentDetail.ocrProvider": "OCR-Anbieter",
-    "documentDetail.embeddingModel": "Embedding-Modell",
-    "documentDetail.created": "Erstellt",
-    "documentDetail.processed": "Verarbeitet",
-    "documentDetail.documentClass": "Dokumentenklasse",
-    "documentDetail.requiredFields": "Pflichtfelder:",
-    "documentDetail.missingFields": "Fehlende Felder:",
-    "documentDetail.threshold": "Schwelle",
     "documentDetail.resolveReview": "Prüfung abschließen",
     "documentDetail.requeue": "Neu einreihen",
     "documentDetail.failedToResolveReview": "Prüfung konnte nicht abgeschlossen werden.",
     "documentDetail.failedToRequeue": "Dokument konnte nicht neu eingereiht werden.",
-    "documentDetail.actions": "Aktionen",
-    "documentDetail.reprocessDocument": "Dokument neu verarbeiten",
     "documentDetail.failedToReprocessDocument": "Dokument konnte nicht neu verarbeitet werden.",
     "documentDetail.downloadOriginal": "Original herunterladen",
     "documentDetail.downloadSearchable": "Durchsuchbares PDF herunterladen",
     "documentDetail.downloadFailed": "Das Dokument konnte nicht heruntergeladen werden.",
-    "documentDetail.deleteDocument": "Dokument löschen",
-    "documentDetail.cannotDeleteWhileProcessing": "Dokumente können nicht gelöscht werden, während die Verarbeitung läuft.",
     "documentDetail.failedToDeleteDocument": "Dokument konnte nicht gelöscht werden.",
-    "documentDetail.lastProcessingError": "Letzter Verarbeitungsfehler",
     "documentDetail.reprocessDialogTitle": "Dokument neu verarbeiten",
     "documentDetail.reprocessDialogDescription": "Wähle den OCR-Anbieter für die Neuverarbeitung aus.",
     "documentDetail.selectProvider": "Anbieter auswählen",
@@ -2467,17 +2021,7 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "documentDetail.holderName": "Name des Inhabers",
     "documentDetail.issuingAuthority": "Ausstellende Behörde",
     "documentDetail.tags": "Tags",
-    "documentDetail.filterTags": "Tags filtern...",
-    "documentDetail.selectedTags": "Ausgewählte Tags",
-    "documentDetail.searchAddTag": "Suche nach bestehenden Tags oder erstelle einen neuen.",
-    "documentDetail.matchingTags": "Passende Tags",
-    "documentDetail.createTag": "Tag erstellen",
-    "documentDetail.savingWillLockAmountFields": "Speichern sperrt die geänderten Betragsfelder.",
-    "documentDetail.savingWillLockTagSelection": "Speichern sperrt die Tag-Auswahl.",
     "documentDetail.failedToCreateTag": "Tag konnte nicht erstellt werden.",
-    "documentDetail.allMatchingTagsSelected": "Alle passenden Tags sind bereits ausgewählt.",
-    "documentDetail.noTagsMatchFilter": "Keine Tags entsprechen dem aktuellen Filter.",
-    "documentDetail.noTagsAvailable": "Keine Tags verfügbar.",
     "documentDetail.askAboutDocument": "Fragen zu diesem Dokument",
     "documentDetail.clearHistory": "Verlauf leeren",
     "documentDetail.referencedExcerpts": "Referenzierte Auszüge",

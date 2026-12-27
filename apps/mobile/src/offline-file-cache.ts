@@ -102,7 +102,7 @@ export function createOfflineFileCache({
   // Two viewers opening the same document must not race for the same file.
   const inFlight = new Map<
     string,
-    Promise<{ bytes: Uint8Array; extension: string; byteLength: number }>
+    Promise<{ bytes: Uint8Array; byteLength: number }>
   >();
 
   async function ensureDirs() {
@@ -168,12 +168,11 @@ export function createOfflineFileCache({
         throw new Error(`Download failed (${response.status})`);
       }
 
-      const extension = extensionForMime(searchable ? "application/pdf" : document.mimeType);
       const arrayBuffer = await response.arrayBuffer();
       // The bytes go to the caller, which puts them in the encrypted store. They
       // are deliberately not written to a file here: a plaintext copy on disk is
       // what this story exists to remove.
-      return { bytes: new Uint8Array(arrayBuffer), extension, byteLength: arrayBuffer.byteLength };
+      return { bytes: new Uint8Array(arrayBuffer), byteLength: arrayBuffer.byteLength };
     })();
 
     inFlight.set(document.id, run);

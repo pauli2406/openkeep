@@ -12,7 +12,6 @@ export type StreamState = {
   /** Semantic outcome from the server's `done` event (a refusal streams text). */
   answerStatus: "answered" | "insufficient_evidence" | null;
   lowConfidence: boolean;
-  route: AnswerQueryResponse["route"] | null;
   answerText: string;
   citations: AnswerCitation[];
   searchResults: Array<{
@@ -35,7 +34,6 @@ const INITIAL_STATE: StreamState = {
   status: "idle",
   answerStatus: null,
   lowConfidence: false,
-  route: null,
   answerText: "",
   citations: [],
   searchResults: [],
@@ -131,7 +129,6 @@ export function useAnswerStream(
                     status: "done",
                     answerStatus: parsed.status ?? s.answerStatus,
                     lowConfidence: parsed.lowConfidence ?? s.lowConfidence,
-                    route: parsed.route ?? s.route,
                     citations: parsed.citations ?? s.citations,
                     answerText: parsed.fullAnswer ?? s.answerText,
                     structuredData: parsed.structuredData ?? s.structuredData,
@@ -199,15 +196,10 @@ export function useAnswerStream(
     [streamFetch],
   );
 
-  const cancel = useCallback(() => {
-    abortRef.current?.abort();
-    setState((s) => ({ ...s, status: s.status === "idle" ? "idle" : "done" }));
-  }, []);
-
   const reset = useCallback(() => {
     abortRef.current?.abort();
     setState(INITIAL_STATE);
   }, []);
 
-  return { ...state, startStream, cancel, reset };
+  return { ...state, startStream, reset };
 }

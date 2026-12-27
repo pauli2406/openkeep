@@ -110,13 +110,11 @@ export function Chip({
   label,
   active = false,
   onPress,
-  count,
   disabled,
 }: {
   label: string;
   active?: boolean;
   onPress?: () => void;
-  count?: number;
   disabled?: boolean;
 }) {
   const styles = useStyles();
@@ -132,9 +130,6 @@ export function Chip({
       <Text style={[styles.chipText, active ? styles.chipTextActive : null]} numberOfLines={1}>
         {label}
       </Text>
-      {count !== undefined ? (
-        <Text style={[styles.chipCount, active ? styles.chipTextActive : null]}>{count}</Text>
-      ) : null}
     </Pressable>
   );
 }
@@ -316,10 +311,6 @@ const useStyles = createThemedStyles((c) => ({
   chipTextActive: {
     fontFamily: text.bodyStrong.fontFamily,
     color: c.accentSoftInk,
-  },
-  chipCount: {
-    ...text.numeric,
-    color: c.muted,
   },
   dimmed: {
     opacity: 0.5,

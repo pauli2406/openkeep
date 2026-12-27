@@ -79,5 +79,3 @@ export function createOfflineReconnect({
     },
   };
 }
-
-export type OfflineReconnect = ReturnType<typeof createOfflineReconnect>;

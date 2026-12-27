@@ -25,8 +25,8 @@ config.resolver.nodeModulesPaths = [
  *
  *  - `src/auth` and `src/offline-archive`, so the archive is a fixture rather
  *    than a server plus a device cache. Everything else a screen uses is real.
- *  - the modules with no browser implementation at all: the PDF view, the OS
- *    scanner, the file viewer, blob storage, SQLite, secure storage.
+ *  - the modules with no browser implementation at all: the PDF view, the file
+ *    viewer, SQLite, secure storage.
  *
  * Nothing here touches an app build — `expo export --platform ios`, EAS and the
  * dev client never set the variable, so they never see an alias.
@@ -36,9 +36,6 @@ if (process.env.OPENKEEP_VISUAL === "1") {
   const packageAliases = new Map([
     ["react-native-pdf", path.join(stubs, "native.tsx")],
     ["react-native-file-viewer", path.join(stubs, "file-viewer.ts")],
-    ["react-native-document-scanner-plugin", path.join(stubs, "document-scanner.ts")],
-    ["react-native-blob-util", path.join(stubs, "blob-util.ts")],
-    ["expo-sqlite", path.join(stubs, "sqlite.ts")],
     ["@op-engineering/op-sqlite", path.join(stubs, "op-sqlite.ts")],
     ["expo-secure-store", path.join(stubs, "secure-store.ts")],
     ["pdf-lib", path.join(stubs, "pdf-lib.ts")],

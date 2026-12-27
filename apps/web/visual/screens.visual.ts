@@ -128,19 +128,6 @@ async function pinEnvironment(page: Page, theme: (typeof THEMES)[number], screen
       conversations: screen.conversations ?? "[]",
     },
   );
-
-  await page.addStyleTag({
-    content: `
-      *, *::before, *::after {
-        animation-duration: 0s !important;
-        animation-delay: 0s !important;
-        transition-duration: 0s !important;
-        transition-delay: 0s !important;
-      }
-      /* The spinner would otherwise freeze at an arbitrary angle. */
-      .animate-spin { visibility: hidden !important; }
-    `,
-  });
 }
 
 for (const viewport of VIEWPORTS) {

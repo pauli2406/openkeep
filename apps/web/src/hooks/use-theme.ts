@@ -45,11 +45,6 @@ export function useTheme() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
-    persist(next);
-  }, []);
-
   const toggleTheme = useCallback(() => {
     setThemeState((current) => {
       const next: Theme = current === "dark" ? "light" : "dark";
@@ -71,5 +66,5 @@ export function useTheme() {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  return { theme, setTheme, toggleTheme };
+  return { theme, toggleTheme };
 }

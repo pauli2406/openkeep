@@ -76,10 +76,6 @@ export function createDesktopNotificationRouter({
       intent = null;
       return target;
     },
-
-    pendingTarget() {
-      return intent;
-    },
   };
 }
 

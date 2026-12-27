@@ -13,7 +13,6 @@ import {
   createOfflineMetadataStore,
   getCacheStats,
   getCachedDocument,
-  offlineCacheScopeInUse,
   resetOfflineStores,
   searchCachedDocuments,
   setOfflineCacheScope,
@@ -141,8 +140,6 @@ describe("with no account signed in", () => {
 
   it("reads an empty cache rather than a shared one", async () => {
     setOfflineCacheScope(null);
-    expect(offlineCacheScopeInUse()).toBeNull();
-
     expect(await getCachedDocument("11111111-1111-4111-8111-111111111111")).toBeNull();
     expect(await getCacheStats()).toEqual({
       documentCount: 0,

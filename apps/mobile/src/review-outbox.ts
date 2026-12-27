@@ -156,5 +156,3 @@ export function createReviewOutbox({
     flush,
   };
 }
-
-export type ReviewOutbox = ReturnType<typeof createReviewOutbox>;

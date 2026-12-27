@@ -94,8 +94,6 @@ export const MistralDocumentAnnotationSchema = z
   })
   .passthrough();
 
-export type MistralDocumentAnnotation = z.infer<typeof MistralDocumentAnnotationSchema>;
-
 /**
  * Parses the raw `document_annotation` value (Mistral returns it as a JSON string
  * or an object depending on SDK/API path) into the normalized preExtracted shape.

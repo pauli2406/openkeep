@@ -7,7 +7,6 @@ import type { FastifyReply } from "fastify";
 import { AppConfigService } from "../common/config/app-config.service";
 import { DatabaseService } from "../common/db/database.service";
 import { MetricsService } from "../common/metrics/metrics.service";
-import { ObjectStorageService } from "../common/storage/storage.service";
 import { DocumentsService } from "../documents/documents.service";
 import {
   DEADLINE_SCAN_QUEUE,
@@ -22,7 +21,6 @@ export class HealthController {
   constructor(
     @Inject(AppConfigService) private readonly configService: AppConfigService,
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
-    @Inject(ObjectStorageService) private readonly storageService: ObjectStorageService,
     @Inject(BossService) private readonly bossService: BossService,
     @Inject(DocumentsService) private readonly documentsService: DocumentsService,
     @Inject(MetricsService) private readonly metricsService: MetricsService,

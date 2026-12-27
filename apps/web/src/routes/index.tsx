@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -349,7 +349,6 @@ function TodayPage() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<TaskFilter>("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
 
   // The insights endpoint caps deadlines at 6 overdue + 6 upcoming, which is
   // not a queue. Take them from the documents endpoint sorted by due date and
@@ -526,7 +525,7 @@ function TodayPage() {
             </span>
           </div>
 
-          <div ref={listRef} className="min-h-0 flex-1 overflow-auto p-1.5">
+          <div className="min-h-0 flex-1 overflow-auto p-1.5">
             {tasks.length === 0 ? (
               <Empty className="py-16">
                 <EmptyHeader>

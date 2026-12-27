@@ -56,5 +56,3 @@ export function createAtomicJsonFile({
     },
   };
 }
-
-export type AtomicJsonFile = ReturnType<typeof createAtomicJsonFile>;

@@ -136,12 +136,8 @@ const WorkflowState = Annotation.Root({
   }),
 });
 
-type WorkflowStateValue = typeof WorkflowState.State;
-
 const AGENT_FRAMEWORK = "langgraph-ready";
 const AGENT_VERSION = "v1";
-
-
 
 @Injectable()
 export class AgenticDocumentIntelligenceService {
@@ -1091,7 +1087,6 @@ export class AgenticDocumentIntelligenceService {
       findAmount: this.findAmount.bind(this),
       findCurrency: this.findCurrency.bind(this),
       findReferenceNumber: this.findReferenceNumber.bind(this),
-      findValueByLabels: this.findValueByLabels.bind(this),
       findCorrespondentCandidate: this.findCorrespondentCandidate.bind(this),
     });
 
@@ -1487,16 +1482,6 @@ export class AgenticDocumentIntelligenceService {
         : /(?:invoice number|invoice no\.?|reference|referenz|kundennummer|rechnungsnummer|vertragsnummer|policy number|document no\.?)\s*[:#-]?\s*([A-Z0-9\-\/]+)/i,
     );
     return match?.[1] ?? null;
-  }
-
-  private findValueByLabels(input: MetadataExtractionInput, labels: string[]): string | null {
-    const structuredField = input.parsed.keyValues.find((field) =>
-      labels.some((label) => field.key.toLowerCase().includes(label.toLowerCase())),
-    );
-    if (structuredField?.value) {
-      return structuredField.value.trim();
-    }
-    return null;
   }
 
   private findCorrespondentCandidate(input: MetadataExtractionInput): string | null {

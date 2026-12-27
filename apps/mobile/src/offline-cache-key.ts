@@ -25,7 +25,6 @@ export type SecureKeyStore = {
   isAvailableAsync(): Promise<boolean>;
   getItemAsync(key: string): Promise<string | null>;
   setItemAsync(key: string, value: string): Promise<void>;
-  deleteItemAsync(key: string): Promise<void>;
 };
 
 export type RandomBytes = (byteCount: number) => Uint8Array;
@@ -101,14 +100,4 @@ export async function loadOrCreateCacheKey({
   // A key that was present but unusable means the old ciphertext is lost; a
   // first-run mint is not a recreation.
   return { key, recreated: readFailed || existing !== null };
-}
-
-export async function forgetCacheKey({
-  scope,
-  store,
-}: {
-  scope: string;
-  store: SecureKeyStore;
-}) {
-  await store.deleteItemAsync(keyNameFor(scope)).catch(() => undefined);
 }

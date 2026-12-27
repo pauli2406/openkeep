@@ -91,7 +91,7 @@ describe("ProfileStorage", () => {
       lastActiveProfileId: PROFILE_ID,
       profiles: [profile],
     });
-    await expect(storage.getActiveProfile()).resolves.toEqual({
+    await expect(storage.loadProfile(PROFILE_ID)).resolves.toEqual({
       profile,
       credentials: {
         apiToken: API_TOKEN,
@@ -232,13 +232,17 @@ describe("ProfileStorage", () => {
       { apiToken: "second-token" },
     );
 
-    await expect(storage.getLastActiveProfileId()).resolves.toBe(
-      SECOND_PROFILE_ID,
-    );
+    await expect(storage.snapshot()).resolves.toMatchObject({
+      lastActiveProfileId: SECOND_PROFILE_ID,
+    });
     await storage.setLastActiveProfile(first.id);
-    await expect(storage.getLastActiveProfileId()).resolves.toBe(first.id);
+    await expect(storage.snapshot()).resolves.toMatchObject({
+      lastActiveProfileId: first.id,
+    });
     await storage.setLastActiveProfile(null);
-    await expect(storage.getLastActiveProfileId()).resolves.toBeNull();
+    await expect(storage.snapshot()).resolves.toMatchObject({
+      lastActiveProfileId: null,
+    });
   });
 
   it("renames a profile without changing its UUID or re-encrypting credentials", async () => {
@@ -387,7 +391,7 @@ describe("ProfileStorage", () => {
       },
     });
 
-    await expect(reader.getCredentials(PROFILE_ID)).rejects.toEqual(
+    await expect(reader.loadProfile(PROFILE_ID)).rejects.toEqual(
       new DesktopCredentialError(),
     );
   });
@@ -454,7 +458,7 @@ describe("ProfileStorage", () => {
     await storage.deleteProfile(PROFILE_ID);
 
     await expect(fs.stat(filePath)).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(storage.getCredentials(PROFILE_ID)).resolves.toBeNull();
+    await expect(storage.loadProfile(PROFILE_ID)).resolves.toBeNull();
     await expect(storage.snapshot()).resolves.toEqual({
       lastActiveProfileId: null,
       profiles: [],

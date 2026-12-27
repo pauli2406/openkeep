@@ -39,7 +39,6 @@ import {
 export const OFFLINE_CACHE_VERSION = 2 as const;
 const OLDEST_MIGRATABLE_VERSION = 1;
 
-
 export type OfflineCachedKind = "original" | "searchable";
 
 /** The queryable columns; everything else stays inside the sealed record. */

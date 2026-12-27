@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type {
   Document,
-  ProviderConfig,
   WatchFolderScanResponse,
 } from "@openkeep/types";
 import { AlertCircle, Check, Copy } from "lucide-react";
@@ -57,7 +56,6 @@ export function queueLabel(queueName: string): string {
   if (queueName === "document.embed") return "Embedding";
   return queueName;
 }
-
 
 /** The heading of one settings destination, under the shell's page title. */
 export function SettingsHeading({
@@ -206,13 +204,11 @@ export function StatTile({
   value,
   note,
   tone = "default",
-  loading = false,
 }: {
   label: ReactNode;
   value: ReactNode;
   note?: ReactNode;
   tone?: "default" | "brand" | "warning" | "danger";
-  loading?: boolean;
 }) {
   return (
     <div
@@ -224,20 +220,16 @@ export function StatTile({
       )}
     >
       <p className="truncate text-xs text-muted-foreground">{label}</p>
-      {loading ? (
-        <Skeleton className="mt-1.5 h-7 w-12" />
-      ) : (
-        <p
-          className={cn(
-            "num mt-0.5 text-2xl font-semibold tracking-tight",
-            tone === "brand" && "text-brand-soft-foreground",
-            tone === "warning" && "text-warning",
-            tone === "danger" && "text-danger",
-          )}
-        >
-          {value}
-        </p>
-      )}
+      <p
+        className={cn(
+          "num mt-0.5 text-2xl font-semibold tracking-tight",
+          tone === "brand" && "text-brand-soft-foreground",
+          tone === "warning" && "text-warning",
+          tone === "danger" && "text-danger",
+        )}
+      >
+        {value}
+      </p>
       {note ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{note}</p> : null}
     </div>
   );
@@ -346,7 +338,6 @@ export function ShownOnceNote({ children }: { children: ReactNode }) {
     </p>
   );
 }
-
 
 export function formatWatchFolderReason(reason: string): string {
   return reason
@@ -577,37 +568,3 @@ export const PARSE_PROVIDER_LABELS: Record<string, string> = {
   "azure-ai-document-intelligence": "Azure Document Intelligence",
   "mistral-ocr": "Mistral OCR",
 };
-
-export function resolveChatProvider(cfg: ProviderConfig): {
-  name: string;
-  model: string | undefined;
-  configured: boolean;
-} | null {
-  if (cfg.activeChatProvider) {
-    const providerConfig = {
-      openai: { hasKey: cfg.hasOpenAiKey, model: cfg.openaiModel },
-      gemini: { hasKey: cfg.hasGeminiKey, model: cfg.geminiModel },
-      mistral: { hasKey: cfg.hasMistralKey, model: cfg.mistralModel },
-    }[cfg.activeChatProvider];
-
-    if (providerConfig?.hasKey) {
-      return {
-        name: CHAT_PROVIDER_LABELS[cfg.activeChatProvider] ?? cfg.activeChatProvider,
-        model: providerConfig.model,
-        configured: true,
-      };
-    }
-  }
-
-  if (cfg.hasOpenAiKey) {
-    return { name: "OpenAI", model: cfg.openaiModel, configured: true };
-  }
-  if (cfg.hasGeminiKey) {
-    return { name: "Gemini", model: cfg.geminiModel, configured: true };
-  }
-  if (cfg.hasMistralKey) {
-    return { name: "Mistral", model: cfg.mistralModel, configured: true };
-  }
-  return null;
-}
-

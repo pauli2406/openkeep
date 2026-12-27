@@ -49,16 +49,6 @@ describe("bytes in the encrypted store", () => {
     expect((await store.getCacheStats()).fileStorageBytes).toBe(100);
   });
 
-  it("knows whether a document's bytes are cached", async () => {
-    const { store } = createStore();
-    const document = testDocument();
-    await store.upsertCachedDocument(testRecord(document));
-
-    expect(await store.hasFileChunks(document.id)).toBe(false);
-    await store.writeFileChunks(document.id, bytes(10, 3));
-    expect(await store.hasFileChunks(document.id)).toBe(true);
-  });
-
   it("takes the bytes with the row when a document is forgotten", async () => {
     const { store } = createStore();
     const document = testDocument();
@@ -82,7 +72,7 @@ describe("bytes in the encrypted store", () => {
     await store.setLimit(700_000);
 
     expect(await store.readFileChunks("aaaaaaaa-0000-4000-8000-000000000001")).toEqual([]);
-    expect(await store.hasFileChunks("aaaaaaaa-0000-4000-8000-000000000002")).toBe(true);
+    expect(await store.readFileChunks("aaaaaaaa-0000-4000-8000-000000000002")).not.toEqual([]);
   });
 
   it("empties the bytes when the copy is cleared", async () => {

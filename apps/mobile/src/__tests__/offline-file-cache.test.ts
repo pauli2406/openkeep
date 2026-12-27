@@ -33,7 +33,6 @@ describe("download", () => {
     expect(authFetch).toHaveBeenCalledWith(`/api/documents/${document.id}/download`);
     expect(result.byteLength).toBe(64);
     expect(result.bytes.byteLength).toBe(64);
-    expect(result.extension).toBe(".pdf");
     // The bytes go to the encrypted store; a plaintext file here is exactly what
     // #214 removed.
     expect([...files.entries.keys()].filter((key) => key.endsWith(".pdf"))).toEqual([]);
@@ -54,10 +53,9 @@ describe("download", () => {
     const authFetch = respondWith(bytes(8));
     const document = testDocument({ searchablePdfAvailable: true, mimeType: "image/jpeg" });
 
-    const result = await cache.download(authFetch, document);
+    await cache.download(authFetch, document);
 
     expect(authFetch).toHaveBeenCalledWith(`/api/documents/${document.id}/download`);
-    expect(result.extension).toBe(".jpg");
   });
 
   it("names the file from the document's type, falling back to .bin", async () => {

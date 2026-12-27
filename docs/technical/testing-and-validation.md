@@ -113,7 +113,7 @@ changed and nothing else:
 
 - a fixed mock API (`visual/mock-api.mjs`), no database and no seeded data
 - a frozen clock, so relative labels like "3 days overdue" are stable
-- animations and transitions disabled, spinners hidden
+- animations disabled, and no capture while a spinner is on screen
 - a fixed device scale, and the production build rather than the dev server
 
 The tolerance is a small absolute pixel budget rather than a ratio. On a fixed

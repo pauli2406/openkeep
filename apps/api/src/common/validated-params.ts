@@ -1,4 +1,4 @@
-import { Body, Param, Query } from "@nestjs/common";
+import { Body, Query } from "@nestjs/common";
 import { type ZodDto, ZodValidationPipe } from "nestjs-zod";
 import { z } from "zod";
 
@@ -44,7 +44,3 @@ const BooleanFlagSchema = z.preprocess(
 /** `@BooleanFlagQuery("force") force: boolean` */
 export const BooleanFlagQuery = (property: string) =>
   Query(property, new ZodValidationPipe(BooleanFlagSchema));
-
-/** `@ValidatedParam("id", IdParamDto) id: string` */
-export const ValidatedParam = (property: string, dto: ZodDto) =>
-  Param(property, new ZodValidationPipe(dto));

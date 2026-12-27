@@ -13,8 +13,6 @@ import {
   NOW,
   QA_HISTORY,
   REVIEW_QUEUE,
-  REVIEW_QUEUE_MANY,
-  SEARCH_RESULT,
   TAX_YEAR,
   TAXONOMIES,
   TEXT,
@@ -46,20 +44,6 @@ function settled() {
 
 function visibleDocuments() {
   return settled() ? DOCUMENTS.filter((entry) => entry.status === "ready") : DOCUMENTS;
-}
-
-/**
- * `?manydocs=1` repeats the archive past a page, so "Showing x of y" and load
- * more have something to do.
- */
-function documentPool() {
-  const pool = visibleDocuments();
-  if (typeof window === "undefined" || !window.location.search.includes("manydocs=1")) {
-    return pool;
-  }
-  return Array.from({ length: 10 }, (_, round) =>
-    pool.map((entry) => (round === 0 ? entry : { ...entry, id: `${entry.id}-${round}` })),
-  ).flat();
 }
 
 /** The same filters the real endpoint takes, applied to the fixture. */
@@ -114,31 +98,6 @@ function notFound(): Response {
   } as unknown as Response;
 }
 
-/**
- * An upload, in turn: a fresh document, a duplicate, a server failure. The rows
- * are only reachable through a file chooser, so a shot that picks three files sees
- * all three outcomes.
- */
-let uploads = 0;
-function uploadResponse(): Response {
-  uploads += 1;
-  const turn = uploads % 3;
-  if (turn === 0) {
-    return {
-      ok: false,
-      status: 500,
-      headers: new Headers(),
-      json: async () => ({ message: "Storage is not reachable" }),
-      text: async () => JSON.stringify({ message: "Storage is not reachable" }),
-    } as unknown as Response;
-  }
-  return json({
-    id: `upload-${uploads}`,
-    duplicateOf:
-      turn === 2 ? { id: "d-1", title: "Stromabrechnung 2026", createdAt: NOW.toISOString() } : null,
-  });
-}
-
 function flag(name: string) {
   return typeof window !== "undefined" && window.location.search.includes(name);
 }
@@ -147,23 +106,6 @@ export async function visualAuthFetch(path: string, init?: RequestInit): Promise
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
 
-  if (route === "/api/documents" && init?.method === "POST") {
-    return uploadResponse();
-  }
-
-  if (route === "/api/auth/me") {
-    return json({
-      id: "u-1",
-      email: "you@example.com",
-      displayName: "You",
-      isOwner: true,
-      preferences: {
-        uiLanguage: "en",
-        aiProcessingLanguage: "de",
-        aiChatLanguage: "en",
-      },
-    });
-  }
   if (route === "/api/dashboard/insights") {
     return json(DASHBOARD);
   }
@@ -180,11 +122,7 @@ export async function visualAuthFetch(path: string, init?: RequestInit): Promise
     return json({ queued: true, queuedCount: 0, skippedCount: 0 });
   }
   if (route === "/api/documents/review") {
-    const wanted = typeof window === "undefined" ? "" : window.location.search;
-    if (wanted.includes("reviewqueue=none")) {
-      return json({ items: [], total: 0, page: 1, pageSize: 100 });
-    }
-    return json(wanted.includes("reviewqueue=many") ? REVIEW_QUEUE_MANY : REVIEW_QUEUE);
+    return json(REVIEW_QUEUE);
   }
   if (route === "/api/archive/watch-folder") {
     return json(WATCH_FOLDER);
@@ -192,7 +130,7 @@ export async function visualAuthFetch(path: string, init?: RequestInit): Promise
   if (route === "/api/documents") {
     // The list screen asks for a filtered page; the fixture answers with the
     // documents that match, so the chips show real counts rather than the lot.
-    const pool = documentPool().filter((entry) => matchesParams(entry, params));
+    const pool = visibleDocuments().filter((entry) => matchesParams(entry, params));
     const year = params.get("year");
     const dateFrom = params.get("dateFrom");
     const dateTo = params.get("dateTo");
@@ -217,9 +155,6 @@ export async function visualAuthFetch(path: string, init?: RequestInit): Promise
       page,
       pageSize,
     });
-  }
-  if (route === "/api/search/documents") {
-    return json(SEARCH_RESULT);
   }
   if (route === "/api/health") return json(HEALTH);
   if (route === "/api/health/ready") return json(READINESS);
@@ -309,14 +244,11 @@ const ANSWER = [
   "cancellation window runs until 28 February each year [3].",
 ].join("");
 
-function sseResponse(events: string[], delayMs = 0): Response {
+function sseResponse(events: string[]): Response {
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
       for (const event of events) {
-        if (delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-        }
         controller.enqueue(encoder.encode(event));
       }
       controller.close();
@@ -328,83 +260,6 @@ function sseResponse(events: string[], delayMs = 0): Response {
     headers: new Headers({ "content-type": "text/event-stream" }),
     body,
   } as unknown as Response;
-}
-
-function questionOf(init?: RequestInit): string {
-  try {
-    return String(JSON.parse(String(init?.body ?? "{}")).query ?? "");
-  } catch {
-    return "";
-  }
-}
-
-/** Asked about what is overdue, the archive answers with a structured result. */
-function overdueEvents(): string[] {
-  const answer = "Two invoices are overdue, 324,49 € in total [1].";
-  return [
-    `event: search-results\ndata: ${JSON.stringify({
-      results: [DOCUMENTS[0], DOCUMENTS[2]].map((document) => ({ document, score: 0.9 })),
-    })}\n\n`,
-    `event: answer-token\ndata: ${JSON.stringify({ text: answer })}\n\n`,
-    `event: done\ndata: ${JSON.stringify({
-      status: "answered",
-      route: "structured",
-      lowConfidence: false,
-      fullAnswer: answer,
-      citations: [
-        {
-          documentId: "d-3",
-          documentTitle: "Mobilfunkrechnung März",
-          chunkIndex: 0,
-          quote: "Zahlbar bis 15.03.2026",
-          pageFrom: 1,
-          pageTo: 1,
-          index: 1,
-          used: true,
-        },
-      ],
-      structuredData: {
-        kind: "deadline_items",
-        title: "Overdue invoices",
-        description: null,
-        totalOpenCount: 2,
-        totalAmount: 324.49,
-        currency: "EUR",
-        windowStart: null,
-        windowEnd: null,
-        items: [
-          {
-            documentId: "d-3",
-            title: "Mobilfunkrechnung März",
-            referenceNumber: "DT-9930-2026",
-            dueDate: "2026-03-15",
-            amount: 39.99,
-            currency: "EUR",
-            correspondentName: "Deutsche Telekom",
-            documentTypeName: "Invoice",
-            taskLabel: "Pay now",
-            daysUntilDue: -5,
-            isOverdue: true,
-            taskCompletedAt: null,
-          },
-          {
-            documentId: "d-1",
-            title: "Stromabrechnung 2026",
-            referenceNumber: "SWM-2026-88214",
-            dueDate: "2026-03-28",
-            amount: 284.5,
-            currency: "EUR",
-            correspondentName: "Stadtwerke München",
-            documentTypeName: "Invoice",
-            taskLabel: "Pay",
-            daysUntilDue: 8,
-            isOverdue: false,
-            taskCompletedAt: null,
-          },
-        ],
-      },
-    })}\n\n`,
-  ];
 }
 
 const DOCUMENT_SUMMARY =
@@ -434,13 +289,8 @@ const DOCUMENT_CITATIONS = [
   },
 ];
 
-/**
- * The same SSE shape `useAnswerStream` reads from the real endpoint. The question
- * picks the state: "overdue" a structured result, "fail" an error, "unknown" a
- * refusal with nothing to show, and "slowly" spaces the events out so the progress
- * trace can be seen. Anything else is the premium answer.
- */
-export async function visualStreamFetch(path?: string, init?: RequestInit): Promise<Response> {
+/** The same SSE shape `useAnswerStream` reads from the real endpoint. */
+export async function visualStreamFetch(path?: string): Promise<Response> {
   if (path?.includes("/summarize/stream")) {
     return sseResponse([
       `event: done\ndata: ${JSON.stringify({
@@ -451,8 +301,7 @@ export async function visualStreamFetch(path?: string, init?: RequestInit): Prom
       })}\n\n`,
     ]);
   }
-  const question = questionOf(init).toLowerCase();
-  if (path?.includes("/ask/stream") && !question.includes("fail")) {
+  if (path?.includes("/ask/stream")) {
     return sseResponse([
       `event: citations\ndata: ${JSON.stringify({ citations: DOCUMENT_CITATIONS })}\n\n`,
       `event: answer-token\ndata: ${JSON.stringify({ text: DOCUMENT_ANSWER })}\n\n`,
@@ -464,36 +313,7 @@ export async function visualStreamFetch(path?: string, init?: RequestInit): Prom
       })}\n\n`,
     ]);
   }
-  if (question.includes("overdue") || question.includes("überfällig")) {
-    return sseResponse(overdueEvents());
-  }
-  if (question.includes("fail")) {
-    return sseResponse([
-      `event: error\ndata: ${JSON.stringify({ message: "The chat provider did not answer." })}\n\n`,
-    ]);
-  }
-  if (question.includes("unknown")) {
-    return sseResponse([
-      `event: search-results\ndata: ${JSON.stringify({ results: [] })}\n\n`,
-      `event: done\ndata: ${JSON.stringify({
-        status: "insufficient_evidence",
-        route: "semantic",
-        lowConfidence: false,
-        citations: [],
-        structuredData: null,
-      })}\n\n`,
-    ]);
-  }
-  const slowly = question.includes("slowly");
   const events: string[] = [
-    ...(slowly
-      ? [
-          `event: tool-status\ndata: ${JSON.stringify({
-            status: "started",
-            label: "Reading Beitragsanpassung Hausrat",
-          })}\n\n`,
-        ]
-      : []),
     `event: search-results\ndata: ${JSON.stringify({
       results: DOCUMENTS.slice(0, 5).map((document) => ({ document, score: 0.82 })),
     })}\n\n`,
@@ -549,5 +369,5 @@ export async function visualStreamFetch(path?: string, init?: RequestInit): Prom
     })}\n\n`,
   ];
 
-  return sseResponse(events, slowly ? 2500 : 0);
+  return sseResponse(events);
 }

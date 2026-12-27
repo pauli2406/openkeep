@@ -14,7 +14,6 @@ export type SortKey = "count" | "name";
 export type TaxonomyRow = {
   id: string;
   name: string;
-  slug: string;
   count: number | null;
   builtin: boolean;
   categoryName: string | null;
@@ -62,7 +61,6 @@ export function buildRows(
   return entries.map((entry) => ({
     id: entry.id,
     name: entry.name,
-    slug: entry.slug,
     // Reporting an unknown as 0 would make the Unused filter offer to delete the
     // entire taxonomy, attached entries included.
     count: counts ? (counts.get(entry.id) ?? 0) : null,

@@ -135,5 +135,3 @@ export function createWatchFolderUploader({
     },
   };
 }
-
-export type WatchFolderUploader = ReturnType<typeof createWatchFolderUploader>;

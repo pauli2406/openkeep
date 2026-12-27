@@ -129,5 +129,3 @@ export function createOfflineReadThrough({
     },
   };
 }
-
-export type OfflineReadThrough = ReturnType<typeof createOfflineReadThrough>;

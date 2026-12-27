@@ -43,5 +43,3 @@ export const TYPE_SPECIFIC_EXTRACTORS: Record<SupportedDocumentType, TypeSpecifi
 export function getTypeSpecificExtractor(documentType: SupportedDocumentType): TypeSpecificExtractor {
   return TYPE_SPECIFIC_EXTRACTORS[documentType];
 }
-
-export type { DeterministicExtractionHelpers, TypeSpecificExtractor } from "./types";

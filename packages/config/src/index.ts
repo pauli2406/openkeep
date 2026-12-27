@@ -194,9 +194,6 @@ export type AppConfig = z.infer<typeof AppEnvSchema>;
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig =>
   AppEnvSchema.parse(env);
 
-export const minioEndpoint = (config: AppConfig): string =>
-  `${config.MINIO_USE_SSL ? "https" : "http"}://${config.MINIO_ENDPOINT}:${config.MINIO_PORT}`;
-
 export const providerConfig = (config: AppConfig) => ({
   mode: config.PROVIDER_MODE,
   activeParseProvider: config.ACTIVE_PARSE_PROVIDER,

@@ -73,8 +73,6 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   isOfflineSession: boolean;
-  setApiUrl: (value: string) => Promise<void>;
-  probeServer: (value: string) => Promise<void>;
   connect: (args: {
     apiUrl: string;
     apiToken: string;
@@ -101,8 +99,6 @@ type AuthContextValue = {
   refreshUser: () => Promise<void>;
   updatePreferences: (preferences: UserLanguagePreferences) => Promise<void>;
   logout: () => Promise<void>;
-  /** Asks the archive whether this session still works. */
-  revalidateSession: () => Promise<SessionProbe>;
   /** Explicit retry from an offline session; true when it is live again. */
   retryOfflineSession: () => Promise<boolean>;
   /**
@@ -1035,8 +1031,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isOfflineSession: sessionMode === "offline",
       openOfflineCopy,
       hasRestorableSession: hasStoredUser,
-      setApiUrl,
-      probeServer,
       connect,
       login,
       completeTwoFactorLogin,
@@ -1047,7 +1041,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePreferences,
       logout,
       retryOfflineSession,
-      revalidateSession,
       authFetch,
       streamFetch,
     }),
@@ -1064,11 +1057,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       setupOwner,
       setupWizardActive,
-      probeServer,
       retryOfflineSession,
-      revalidateSession,
       sessionMode,
-      setApiUrl,
       streamFetch,
       updatePreferences,
       user,

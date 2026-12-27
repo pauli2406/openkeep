@@ -102,11 +102,6 @@ function extensionFor(row: TaxExportRow): string {
   return fromName ?? "bin";
 }
 
-export interface TaxYearExportSummary {
-  exported: number;
-  missing: number;
-}
-
 @Injectable()
 export class TaxesService {
   private readonly logger = new Logger(TaxesService.name);
@@ -228,13 +223,13 @@ export class TaxesService {
    * which are reported in the CSV rather than silently omitted.
    *
    * The archive is a stream; entries are appended lazily so a year of
-   * hundreds of documents never sits in memory at once. The returned
-   * `completion` resolves after finalize and records the audit trail.
+   * hundreds of documents never sits in memory at once. The audit trail is
+   * recorded after finalize.
    */
   async exportTaxYear(
     year: number,
     ownerUserId: string,
-  ): Promise<{ archive: Archiver; completion: Promise<TaxYearExportSummary> }> {
+  ): Promise<{ archive: Archiver }> {
     const result = await this.databaseService.pool.query<TaxExportRow>(
       `SELECT
          d.id,
@@ -271,13 +266,12 @@ export class TaxesService {
 
     const archive = new ZipArchive({ zlib: { level: 6 } });
 
-    const completion = (async (): Promise<TaxYearExportSummary> => {
+    const completion = (async () => {
       const usedNames = new Set<string>();
       const csvLines = [
         ["date", "correspondent", "type", "title", "amount", "currency", "filename", "status"].join(","),
       ];
       const exportedIds: string[] = [];
-      let missing = 0;
 
       for (const row of result.rows) {
         const folder = sanitizeFilenamePart(row.type_name ?? "Unfiled", "Unfiled");
@@ -329,7 +323,6 @@ export class TaxesService {
           });
           exportedIds.push(row.id);
         } else {
-          missing += 1;
           this.logger.warn(`Tax export ${year}: file missing from storage for document ${row.id}`);
         }
 
@@ -360,8 +353,6 @@ export class TaxesService {
           })),
         );
       }
-
-      return { exported: exportedIds.length, missing };
     })();
 
     completion.catch((error) => {
@@ -369,6 +360,6 @@ export class TaxesService {
       archive.destroy(error instanceof Error ? error : new Error(String(error)));
     });
 
-    return { archive, completion };
+    return { archive };
   }
 }

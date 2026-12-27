@@ -55,6 +55,5 @@ export function offlineCacheDirectoryName(scope: string) {
   return `openkeep-cache/${scope}`;
 }
 
-/** The unscoped database and directory this replaced, removed once on upgrade. */
+/** The unscoped database this replaced, removed once on upgrade. */
 export const LEGACY_UNSCOPED_DATABASE = "openkeep-cache.db";
-export const LEGACY_UNSCOPED_FILES_DIR = "openkeep-cache/files";

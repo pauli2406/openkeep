@@ -237,11 +237,6 @@ export function Omnibar() {
     [facetsQuery.data, insightsQuery.data, t],
   );
 
-  // Document results come from the answer stream's search-results SSE event —
-  // the previous separate POST /api/search/semantic embedded and retrieved the
-  // same query a second time on every submit.
-  const streamedResults = answerStream.searchResults;
-
   // ─── Open / Close ───
 
   const open = useCallback(() => {
@@ -621,7 +616,9 @@ export function Omnibar() {
                 <ResultsPane
                   query={query}
                   answerStream={answerStream}
-                  searchResults={streamedResults}
+                  // From the stream's own event: a separate semantic request would embed
+                  // and retrieve the same question a second time.
+                  searchResults={answerStream.searchResults}
                   onCitationClick={openCitation}
                   onFollowUp={submitQuery}
                   onRetry={() => answerStream.startStream(query)}
