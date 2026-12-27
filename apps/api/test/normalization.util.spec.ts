@@ -26,10 +26,27 @@ describe("normalization.util", () => {
     expect(normalizeAmountValue("12.345,67")).toBe(12345.67);
   });
 
+  it("reads a single separator before exactly three digits as a thousands separator", () => {
+    expect(normalizeAmountValue("1.234")).toBe(1234);
+    expect(normalizeAmountValue("1,234")).toBe(1234);
+    expect(normalizeAmountValue("1.234.567")).toBe(1234567);
+    expect(normalizeAmountValue("-1.234")).toBe(-1234);
+    expect(normalizeAmountValue("1.23")).toBe(1.23);
+    expect(normalizeAmountValue("0.125")).toBe(0.13);
+    expect(normalizeAmountValue("1234.567")).toBe(1234.57);
+    expect(normalizeAmountValue("15.04.2025")).toBeNull();
+  });
+
   it("normalizes currencies to ISO-like codes", () => {
     expect(normalizeCurrencyCode("€")).toBe("EUR");
     expect(normalizeCurrencyCode("usd")).toBe("USD");
     expect(normalizeCurrencyCode("GBP")).toBe("GBP");
+  });
+
+  it("finds the currency next to an amount", () => {
+    expect(normalizeCurrencyCode("1.234,56 EUR")).toBe("EUR");
+    expect(normalizeCurrencyCode("-$50.00")).toBe("USD");
+    expect(normalizeCurrencyCode("1234.56")).toBeNull();
   });
 
   describe("tagSlug", () => {

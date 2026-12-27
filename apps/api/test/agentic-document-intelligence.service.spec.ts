@@ -129,6 +129,32 @@ describe("AgenticDocumentIntelligenceService", () => {
     expect(result.reviewReasons).not.toContain("classification_ambiguous");
   });
 
+  it("reads amounts without a thousands separator in full", async () => {
+    const service = createService({ correspondentName: "Musterwerke GmbH" });
+
+    const result = await service.extract(
+      createInput(["Rechnung", "Musterwerke GmbH", "Total: 1234.56 EUR"].join("\n")),
+    );
+
+    expect(result.amount).toBe(1234.56);
+    expect(result.currency).toBe("EUR");
+  });
+
+  it.each([
+    ["Gesamtmonatsbeitrag: 1.234 EUR", 1234],
+    ["Gesamtmonatsbeitrag: 1,234.56 EUR", 1234.56],
+    ["Gesamtmonatsbeitrag ab 01.01.26 1234,56", 1234.56],
+  ])("reads the full insurance premium from %j", async (line, amount) => {
+    const service = createService({ correspondentName: "Muster Versicherung" });
+
+    const result = await service.extract(
+      createInput(["Versicherungsschein", "Muster Versicherung", line].join("\n")),
+    );
+
+    expect(result.documentTypeName).toBe("Insurance");
+    expect(result.amount).toBe(amount);
+  });
+
   it("accepts structured llm routing/title/summary responses", async () => {
     const llmResponses = [
       JSON.stringify({

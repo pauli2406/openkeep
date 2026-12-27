@@ -1,8 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import type { AnswerCitation, AnswerQueryResponse, SemanticSearchResult } from "@openkeep/types";
 
+import { AMOUNT_PATTERN } from "./amount.util";
 import { buildCitationQuote } from "./citation-usage.util";
+import { normalizeAmountValue } from "./normalization.util";
 import type { AnswerProvider } from "./provider.types";
+
+const CURRENCY_AND_AMOUNT = new RegExp(
+  `(EUR|USD|GBP|CHF|\\$|€|£)?\\s*(${AMOUNT_PATTERN})`,
+  "gi",
+);
 
 @Injectable()
 export class ExtractiveAnswerProvider implements AnswerProvider {
@@ -162,12 +169,14 @@ export class ExtractiveAnswerProvider implements AnswerProvider {
   }
 
   private extractAmountFingerprint(text: string): string | null {
-    const match = text.match(/(?:EUR|USD|GBP|CHF|\$|€|£)?\s*\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})/i);
-    if (!match) {
-      return null;
+    for (const [, currency = "", amount] of text.matchAll(CURRENCY_AND_AMOUNT)) {
+      // Whole numbers are mostly days, pages or years.
+      if (/[.,]\d{2}$/.test(amount!)) {
+        return `${currency.toUpperCase()}${normalizeAmountValue(amount)}`;
+      }
     }
 
-    return match[0].replace(/\s+/g, "").replace(/,/g, ".").toUpperCase();
+    return null;
   }
 
   private normalizedFingerprint(text: string): string {

@@ -1,4 +1,6 @@
+import { AMOUNT_PATTERN } from "../amount.util";
 import { getDocumentTypeDefinition } from "../document-intelligence.registry";
+import { normalizeAmountValue } from "../normalization.util";
 import type { TypeSpecificExtractor } from "./types";
 
 const definition = getDocumentTypeDefinition("insurance_document");
@@ -52,26 +54,27 @@ function readInsurancePremiumFromText(
   const explicitPatterns: Array<{ regex: RegExp; period: "monthly" | "yearly" }> = [
     {
       regex:
-        /(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*(EUR|€)/i,
+        new RegExp(String.raw`(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
       period: "monthly",
     },
     {
       regex:
-        /(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*(EUR|€)/i,
+        new RegExp(String.raw`(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
       period: "monthly",
     },
     {
       regex:
-        /(?:jahresbeitrag|gesamtjahresbeitrag|j(?:ä|ae)hrlicher\s+beitrag|yearly premium|annual premium).*?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*(EUR|€)/i,
+        new RegExp(String.raw`(?:jahresbeitrag|gesamtjahresbeitrag|j(?:ä|ae)hrlicher\s+beitrag|yearly premium|annual premium).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
       period: "yearly",
     },
   ];
 
   for (const pattern of explicitPatterns) {
     const match = normalized.match(pattern.regex);
-    if (match?.[1]) {
+    const amount = normalizeAmountValue(match?.[1]);
+    if (match && amount !== null) {
       return {
-        amount: parseEuroAmount(match[1]),
+        amount,
         currency: normalizeCurrency(match[2]),
         period: pattern.period,
       };
@@ -79,11 +82,12 @@ function readInsurancePremiumFromText(
   }
 
   const lineBasedMonthly = normalized.match(
-    /(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?((?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?))(?:\s*(EUR|€))?/i,
+    new RegExp(String.raw`(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?(${AMOUNT_PATTERN})(?:\s*(EUR|€))?`, "i"),
   );
-  if (lineBasedMonthly?.[1]) {
+  const monthlyAmount = normalizeAmountValue(lineBasedMonthly?.[1]);
+  if (lineBasedMonthly && monthlyAmount !== null) {
     return {
-      amount: parseEuroAmount(lineBasedMonthly[1]),
+      amount: monthlyAmount,
       currency: normalizeCurrency(lineBasedMonthly[2] ?? "EUR"),
       period: "monthly",
     };
@@ -99,10 +103,6 @@ function containsInsuranceTotalsWithoutActivePremium(text: string): boolean {
     normalized,
   );
   return hasTotalSignals && !hasActivePremiumSignals;
-}
-
-function parseEuroAmount(value: string): number {
-  return Number(value.replace(/\./g, "").replace(",", "."));
 }
 
 function normalizeCurrency(value: string): string {

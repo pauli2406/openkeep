@@ -126,7 +126,7 @@ flowchart TD
 
 - Date normalization supports ISO, numeric, and textual month formats in English and German.
 - Currency normalization maps common symbols and aliases like `€`, `eur`, `$`, and `usd`.
-- Amount parsing handles decimal and thousands separator differences.
+- Amount parsing (`amount.util.ts`, `normalization.util.ts`) reads German and English formats with a dot, comma, apostrophe, or non-breaking space as thousands separator, or none. A plain space counts as a separator only directly after a total label, because `1 199,00` in a table row is a quantity and a price. A single dot or comma before exactly three digits is a thousands separator (`1.234` is 1234, `1.23` is 1.23). A match is never part of a longer number.
 - Deterministic extraction currently derives:
   - correspondent from the first OCR lines
   - document type such as Invoice, Contract, Insurance, Tax, or Letter

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { ReviewReason } from "@openkeep/types";
 
+import { findAmountValue, findAmountWithCurrency, findTotalAmount } from "./amount.util";
 import type {
   MetadataExtractionInput,
   MetadataExtractionResult,
@@ -222,40 +223,11 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
     }
 
     const text = input.parsed.text;
-    const amountPattern = "\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d{2})?";
-    const patterns = [
-      new RegExp(
-        `(?:betrag|gesamt(?:betrag)?|summe|total(?: due)?|amount due|zu zahlen)\\s*[:\\-]?\\s*(?:(€|eur|\\$|usd)\\s*)?(${amountPattern})(?:\\s*(€|eur|\\$|usd))?`,
-        "i",
-      ),
-      new RegExp(`(${amountPattern})\\s*(€|eur|\\$|usd)`, "i"),
-    ];
-
-    for (const pattern of patterns) {
-      const match = text.match(pattern);
-      if (!match) {
-        continue;
+    for (const amount of [findTotalAmount(text), findAmountWithCurrency(text)]) {
+      const value = amount === null ? null : findAmountValue(amount);
+      if (value !== null) {
+        return { value, currency: normalizeCurrencyCode(amount) };
       }
-
-      const rawCurrency =
-        [match[1], match[2], match[3]].find((candidate) => this.isCurrencyToken(candidate)) ??
-        null;
-      const rawAmount =
-        [match[1], match[2], match[3]].find(
-          (candidate) => normalizeAmountValue(candidate) !== null,
-        ) ??
-        null;
-      const value = normalizeAmountValue(rawAmount);
-      const currency = normalizeCurrencyCode(rawCurrency);
-
-      if (value === null) {
-        continue;
-      }
-
-      return {
-        value,
-        currency: currency ?? null,
-      };
     }
 
     return null;
@@ -364,14 +336,6 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
   private findFirstDate(text: string): Date | null {
     const match = text.match(/[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}/);
     return match ? parseDateOnly(match[0]) : null;
-  }
-
-  private isCurrencyToken(value: string | null | undefined): boolean {
-    if (!value?.trim()) {
-      return false;
-    }
-
-    return /^(€|\$|£|eur|usd|gbp|chf)$/i.test(value.trim());
   }
 
   private inferExpiryDateFromDuration(text: string): Date | null {

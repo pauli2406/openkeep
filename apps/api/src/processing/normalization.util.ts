@@ -143,21 +143,29 @@ export const normalizeCurrencyCode = (raw: string | null | undefined): string | 
     return null;
   }
 
-  const key = raw.trim().toLowerCase();
-  return currencyAliases[key] ?? key.toUpperCase().slice(0, 3);
+  const key = raw.toLowerCase().replace(/[\d\s.,'’−-]/g, "");
+  return currencyAliases[key] ?? (key.toUpperCase().slice(0, 3) || null);
 };
+
+// documents.amount is numeric(12, 2); a larger number would fail the whole processing job.
+const MAX_AMOUNT = 9_999_999_999.99;
+
+// "1.234" and "1,234,567": exactly three digits after every separator.
+const GROUPED_INTEGER = /^-?[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*$/;
 
 export const normalizeAmountValue = (raw: string | null | undefined): number | null => {
   if (!raw?.trim()) {
     return null;
   }
 
-  const compact = raw.trim().replace(/\s+/g, "");
+  const compact = raw.replace(/[\s'’€$£]/g, "").replace("−", "-");
   const hasComma = compact.includes(",");
   const hasDot = compact.includes(".");
   let normalized = compact;
 
-  if (hasComma && hasDot) {
+  if (GROUPED_INTEGER.test(compact)) {
+    normalized = compact.replace(/[.,]/g, "");
+  } else if (hasComma && hasDot) {
     normalized =
       compact.lastIndexOf(",") > compact.lastIndexOf(".")
         ? compact.replace(/\./g, "").replace(",", ".")
@@ -167,7 +175,7 @@ export const normalizeAmountValue = (raw: string | null | undefined): number | n
   }
 
   const value = Number(normalized);
-  return Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+  return Math.abs(value) <= MAX_AMOUNT ? Number(value.toFixed(2)) : null;
 };
 
 export const computeConfidence = (values: {
