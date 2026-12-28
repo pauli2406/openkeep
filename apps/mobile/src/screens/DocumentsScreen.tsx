@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useBottomInset } from "../components/shell-context";
 import type { AppStackParamList } from "../../App";
 import {
   bulkDelete,
@@ -143,7 +143,7 @@ export function DocumentsScreen() {
   const auth = useAuth();
   const { t } = useI18n();
   const offline = useOfflineArchive();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const route = useRoute();
   const queryClient = useQueryClient();
@@ -555,7 +555,7 @@ export function DocumentsScreen() {
       }
       footer={
         selecting ? (
-          <View style={[styles.bulkBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={[styles.bulkBar, { paddingBottom: Math.max(bottomInset, 12) }]}>
             <View style={styles.bulkHead}>
               <Text style={styles.bulkCount} accessibilityLiveRegion="polite">
                 {`${selected.size} ${t("documents.selected")}`}

@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useBottomInset } from "../../components/shell-context";
 import {
   createTaxonomyEntry,
   deleteTaxonomyEntry,
@@ -155,7 +155,7 @@ export function TaxonomySection({ header }: { header: ReactNode }) {
   const colors = useColors();
   const auth = useAuth();
   const queryClient = useQueryClient();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const { t } = useI18n();
 
   const [kind, setKind] = useState<TaxonomyKind>("tags");
@@ -755,7 +755,7 @@ export function TaxonomySection({ header }: { header: ReactNode }) {
       />
 
       {selecting ? (
-        <View style={[styles.bulkBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={[styles.bulkBar, { paddingBottom: Math.max(bottomInset, 10) }]}>
           <View style={styles.bulkHead}>
             <Text style={styles.bulkCount}>
               <Text style={styles.bulkNumber}>{selectedIds.length}</Text> {t("taxonomy.selected")}

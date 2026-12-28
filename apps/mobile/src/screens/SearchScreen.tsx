@@ -17,7 +17,6 @@ import {
 } from "react-native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../auth";
 import { AnswerMarkdown } from "../components/chat/AnswerMarkdown";
 import { CitationSheet } from "../components/chat/CitationSheet";
@@ -53,6 +52,8 @@ import { text } from "../typography";
 import { formatShortDate, titleForDocument, type AnswerCitation } from "../lib";
 import { useAnswerStream } from "../hooks/useAnswerStream";
 import { useRecentSearches } from "../hooks/useRecentSearches";
+import { useKeyboardShown } from "../hooks/useKeyboardShown";
+import { useBottomInset } from "../components/shell-context";
 import { queryAllCachedDocuments } from "../offline-pages";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -164,26 +165,6 @@ function SuggestionRow({
   );
 }
 
-/** A phone's keyboard covers the home indicator, so the inset only counts without one. */
-function useKeyboardShown() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      () => setShown(true),
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      () => setShown(false),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return shown;
-}
-
 type Pending = { question: string; target: string | null };
 
 export function SearchScreen() {
@@ -194,7 +175,7 @@ export function SearchScreen() {
   const offline = useOfflineArchive();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const route = useRoute<RouteProp<{ Chat: { q?: string } | undefined }, "Chat">>();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useBottomInset();
   const keyboardShown = useKeyboardShown();
   const shouldUseCache = offline.shouldUseCache || auth.isOfflineSession;
 
@@ -610,7 +591,7 @@ export function SearchScreen() {
             <View
               style={[
                 styles.composerDock,
-                { paddingBottom: keyboardShown ? 12 : Math.max(insets.bottom, 16) },
+                { paddingBottom: keyboardShown ? 12 : Math.max(bottomInset, 16) },
               ]}
             >
               {followUps.length > 0 && !shouldUseCache ? (
