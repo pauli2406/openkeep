@@ -347,7 +347,9 @@ when OpenKeep quits, because they are part of the desktop app rather than the se
 They also pause whenever their archive is not connected, and continue after you
 reconnect or restart — nothing is imported twice as a result. Import checkpoints are
 stored on this computer, so a restart in the middle of a copy costs at most one extra
-check.
+check. There is no limit on how many documents a folder may hold. If you stop watching
+a folder and add it again later, its documents are checked once more and listed as
+`Already filed`.
 
 If a folder is deleted, renamed, on a removable drive that was ejected, or no longer
 readable, that folder is marked in the panel and the others keep working. It resumes

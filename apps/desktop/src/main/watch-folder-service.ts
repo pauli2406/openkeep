@@ -237,19 +237,22 @@ export function createDesktopWatchFolderService({
           name: entry.name,
         });
       }
-      await store.recordImported(
-        profileId,
-        filePath,
-        { size: stats.size, mtimeMs: stats.mtimeMs, checksum: result.checksum },
-        now(),
-      );
-      await record(
-        profileId,
-        folder.id,
-        entry.name,
-        result.status,
-        result.status === "duplicate" ? result.message : undefined,
-      );
+      // Issued together so that both land in one write of the state file.
+      await Promise.all([
+        store.recordImported(
+          profileId,
+          filePath,
+          { size: stats.size, mtimeMs: stats.mtimeMs, checksum: result.checksum },
+          now(),
+        ),
+        record(
+          profileId,
+          folder.id,
+          entry.name,
+          result.status,
+          result.status === "duplicate" ? result.message : undefined,
+        ),
+      ]);
       return;
     }
 
@@ -312,6 +315,20 @@ export function createDesktopWatchFolderService({
           await considerEntry(profileId, folder, entry);
         } catch (error) {
           reportError?.("A watch folder entry could not be imported.", error);
+        }
+      }
+
+      // An empty listing can be the bare mount point of an ejected drive, so it
+      // is no evidence that the files are gone.
+      if (entries.length > 0) {
+        try {
+          await store.forgetMissingFiles(
+            profileId,
+            folder.path,
+            new Set(entries.map((entry) => entry.name)),
+          );
+        } catch (error) {
+          reportError?.("Watch folder checkpoints could not be saved.", error);
         }
       }
     }

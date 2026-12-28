@@ -427,7 +427,8 @@ Watch-folder tests cover the settle period against a growing copy and a clock-sk
 share, temporary/hidden/unsupported/directory entries, import-once and its survival
 across a restart, renames and genuine changes, transient retry versus permanent
 abandonment, missing folders and revoked permissions and their recovery, disconnect and
-reconnect, pause and resume, burst coalescing, bounded retention, and the uploader's
+reconnect, pause and resume, burst coalescing, folders larger than a thousand
+documents, checkpoint retention, and the uploader's
 request shape, duplicate answers, and status classification.
 
 ## Workstation Watch Folders
@@ -473,7 +474,18 @@ checksum index recognizes the same bytes under a different name, which is what m
 rename or a copy cheap instead of a second document; the uploader hashes before it
 sends, so a recognized rename never reaches the network. A changed size or
 modification time reopens the file, and a changed checksum is a genuine new import.
-Both indexes and per-folder history are bounded.
+
+Neither index has a fixed size, because the archive creates a second document for
+repeated bytes: evicting an entry for a file that is still in the folder would import
+that file again. The path index follows the folders. An entry goes when a listing no
+longer contains the file, or when its folder is no longer watched. A folder that
+cannot be read, or that lists as empty, keeps its entries, since an ejected drive can
+look like either. The checksum index keeps one entry per distinct document imported
+and only goes with its profile, so a document that was moved away and returns months
+later is still recognized. Per-folder history is capped.
+
+The state file is rewritten as a whole, at most once per imported file: the checkpoint
+and its history event share one write. An idle poll writes nothing.
 
 Failure handling distinguishes permanent from transient. A wrong format, an oversized
 file, or a 4xx other than 408/429 is recorded as failed and not retried until that

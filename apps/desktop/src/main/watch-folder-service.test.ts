@@ -16,9 +16,9 @@ type FakeEntry = {
   kind?: "file" | "directory" | "other";
 };
 
-function memoryStateFileSystem(): WatchFolderStateFileSystem {
+function memoryStateFileSystem() {
   const files = new Map<string, string>();
-  return {
+  const fileSystem: WatchFolderStateFileSystem = {
     mkdir: async () => undefined,
     readFile: async (filePath) => {
       const contents = files.get(filePath);
@@ -27,14 +27,29 @@ function memoryStateFileSystem(): WatchFolderStateFileSystem {
       }
       return contents;
     },
-    writeFile: async (filePath, contents) => {
+    writeFile: vi.fn(async (filePath: string, contents: string) => {
       files.set(filePath, contents);
-    },
+    }),
     rename: async (from, to) => {
       files.set(to, files.get(from)!);
       files.delete(from);
     },
   };
+  return fileSystem;
+}
+
+function numberedDocuments(count: number) {
+  const entries: Record<string, FakeEntry> = {};
+  const results: WatchFolderUploadResult[] = [];
+  for (let index = 0; index < count; index += 1) {
+    entries[`scan-${index}.pdf`] = { size: 100 + index, mtimeMs: 10 };
+    results.push({
+      status: "imported",
+      checksum: `sha-${index}`,
+      documentId: `doc-${index}`,
+    });
+  }
+  return { entries, results };
 }
 
 async function createHarness(
@@ -42,6 +57,7 @@ async function createHarness(
     entries?: Record<string, FakeEntry>;
     directoryError?: NodeJS.ErrnoException;
     profileId?: string | null;
+    stateFileSystem?: WatchFolderStateFileSystem;
   } = {},
 ) {
   const entries = new Map(Object.entries(options.entries ?? {}));
@@ -98,9 +114,10 @@ async function createHarness(
   const timer = { start: vi.fn(), stop: vi.fn() };
   const onChanged = vi.fn();
   const onImported = vi.fn();
+  const stateFileSystem = options.stateFileSystem ?? memoryStateFileSystem();
   const store = createDesktopWatchFolderStore({
     filePath: "/state/watch.json",
-    fileSystem: memoryStateFileSystem(),
+    fileSystem: stateFileSystem,
     createId: (() => {
       let sequence = 0;
       return () => `folder-${++sequence}`;
@@ -126,6 +143,7 @@ async function createHarness(
     service,
     store,
     fileSystem,
+    stateFileSystem,
     upload,
     timer,
     onChanged,
@@ -179,6 +197,95 @@ describe("desktop watch folder service", () => {
       name: "invoice.pdf",
       outcome: "imported",
     });
+  });
+
+  it("imports a folder of more than a thousand documents once, across a restart", async () => {
+    const { entries, results } = numberedDocuments(1_200);
+    const harness = await createHarness({ entries });
+    harness.queueResults(...results);
+    await harness.service.add("/Users/keeper/Scans");
+    await harness.settleAndScan();
+    await harness.settleAndScan();
+    expect(harness.upload).toHaveBeenCalledTimes(1_200);
+
+    const restarted = await createHarness({
+      entries,
+      stateFileSystem: harness.stateFileSystem,
+    });
+    await restarted.settleAndScan();
+    expect(restarted.upload).not.toHaveBeenCalled();
+  });
+
+  it("recognizes a document that returns after a thousand others", async () => {
+    const { entries, results } = numberedDocuments(1_200);
+    const harness = await createHarness({ entries });
+    harness.queueResults(...results);
+    await harness.service.add("/Users/keeper/Scans");
+    await harness.settleAndScan();
+
+    harness.entries.delete("scan-0.pdf");
+    await harness.service.scan();
+    harness.entries.set("renamed.pdf", { size: 100, mtimeMs: 10 });
+    harness.queueResults({ status: "imported", checksum: "sha-0", documentId: "doc-again" });
+    await harness.settleAndScan();
+
+    expect(harness.service.snapshot().folders[0]!.counts).toEqual({
+      imported: 1_200,
+      duplicate: 1,
+      failed: 0,
+    });
+  });
+
+  it("forgets the path of a file that left the folder", async () => {
+    const { entries, results } = numberedDocuments(2);
+    const harness = await createHarness({ entries });
+    harness.queueResults(...results);
+    await harness.service.add("/Users/keeper/Scans");
+    await harness.settleAndScan();
+
+    harness.entries.delete("scan-0.pdf");
+    await harness.service.scan();
+
+    expect(
+      harness.store.fingerprintFor("home", "/Users/keeper/Scans/scan-0.pdf"),
+    ).toBeUndefined();
+    expect(
+      harness.store.fingerprintFor("home", "/Users/keeper/Scans/scan-1.pdf"),
+    ).toBeDefined();
+  });
+
+  it("does not re-read documents after their drive was away", async () => {
+    const { entries, results } = numberedDocuments(2);
+    const harness = await createHarness({ entries });
+    harness.queueResults(...results);
+    await harness.service.add("/Volumes/Stick/Scans");
+    await harness.settleAndScan();
+
+    harness.failDirectory(
+      Object.assign(new Error("ENOENT"), { code: "ENOENT" }) as NodeJS.ErrnoException,
+    );
+    await harness.settleAndScan();
+    harness.failDirectory(undefined);
+
+    // An unmounted drive can also leave its mount point behind as an empty folder.
+    harness.entries.clear();
+    await harness.settleAndScan();
+    for (const [name, entry] of Object.entries(entries)) harness.entries.set(name, entry);
+    await harness.settleAndScan();
+
+    expect(harness.upload).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes the state file once per imported document", async () => {
+    const { entries, results } = numberedDocuments(5);
+    const harness = await createHarness({ entries });
+    harness.queueResults(...results);
+    await harness.service.add("/Users/keeper/Scans");
+    vi.mocked(harness.stateFileSystem.writeFile).mockClear();
+    await harness.settleAndScan();
+    await harness.settleAndScan();
+
+    expect(harness.stateFileSystem.writeFile).toHaveBeenCalledTimes(5);
   });
 
   it("waits while a copy is still growing", async () => {
