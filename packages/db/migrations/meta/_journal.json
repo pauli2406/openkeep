@@ -141,6 +141,13 @@
       "when": 1786752300000,
       "tag": "0020_tag_slug_fallback",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1786752360000,
+      "tag": "0021_category_slug_fallback",
+      "breakpoints": true
     }
   ]
 }

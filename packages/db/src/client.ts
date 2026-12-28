@@ -11,7 +11,8 @@ export interface DatabaseInstance {
 }
 
 export const createDatabase = (connectionString: string): DatabaseInstance => {
-  const pool = new Pool({ connectionString });
+  // Without a limit, a request waits forever once every connection is in use.
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 10_000 });
 
   return {
     pool,

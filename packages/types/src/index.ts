@@ -1444,7 +1444,10 @@ export const ArchiveTagSchema = TagSchema.extend({
   createdAt: ArchiveTimestampSchema,
 });
 
+// Correspondents and document types may carry an empty slug when their name has
+// no Latin transliteration. That must not make the archive impossible to export.
 export const ArchiveCorrespondentSchema = CorrespondentSchema.extend({
+  slug: z.string(),
   normalizedName: z.string().min(1),
   createdAt: ArchiveTimestampSchema,
   summary: z.string().nullable().optional(),
@@ -1453,7 +1456,35 @@ export const ArchiveCorrespondentSchema = CorrespondentSchema.extend({
   intelligenceGeneratedAt: ArchiveTimestampSchema.nullable().optional(),
 });
 
+export const ArchiveCategorySchema = CategorySchema.extend({
+  createdAt: ArchiveTimestampSchema,
+});
+
+export const ArchiveCorrespondentAliasSchema = z.object({
+  id: z.string().uuid(),
+  correspondentId: z.string().uuid(),
+  alias: z.string(),
+  normalizedAlias: z.string().min(1),
+  source: z.string().min(1),
+  confidence: z.number().min(0).max(1).nullable(),
+  createdAt: ArchiveTimestampSchema,
+  updatedAt: ArchiveTimestampSchema,
+});
+
+/** Carries no user: like documents, the conversation goes to the importing user. */
+export const ArchiveDocumentQaEntrySchema = z.object({
+  id: z.string().uuid(),
+  documentId: z.string().uuid(),
+  question: z.string(),
+  answer: z.string(),
+  // Stored citations vary by the version that wrote them; one odd entry must
+  // not make the whole archive impossible to export.
+  citations: z.array(z.record(z.string(), z.unknown())),
+  createdAt: ArchiveTimestampSchema,
+});
+
 export const ArchiveDocumentTypeSchema = DocumentTypeSchema.extend({
+  slug: z.string(),
   createdAt: ArchiveTimestampSchema,
 });
 
@@ -1585,7 +1616,8 @@ export const ArchiveDerivedObjectSchema = z.object({
   contentBase64: z.string().nullable(),
 });
 
-export const ArchiveSnapshotSchema = z.object({
+/** Written by releases that did not export categories, aliases, or Q&A history. */
+export const ArchiveSnapshotV1Schema = z.object({
   version: z.literal(1),
   exportedAt: ArchiveTimestampSchema,
   tags: z.array(ArchiveTagSchema),
@@ -1603,9 +1635,25 @@ export const ArchiveSnapshotSchema = z.object({
   derivedObjects: z.array(ArchiveDerivedObjectSchema),
 });
 
+/**
+ * The current export format. A list that is added here needs a new version:
+ * the import must be able to tell "empty" from "not contained".
+ */
+export const ArchiveSnapshotSchema = ArchiveSnapshotV1Schema.extend({
+  version: z.literal(2),
+  categories: z.array(ArchiveCategorySchema),
+  correspondentAliases: z.array(ArchiveCorrespondentAliasSchema),
+  documentQaHistory: z.array(ArchiveDocumentQaEntrySchema),
+});
+
+export const ImportableArchiveSnapshotSchema = z.discriminatedUnion("version", [
+  ArchiveSnapshotV1Schema,
+  ArchiveSnapshotSchema,
+]);
+
 export const ArchiveImportRequestSchema = z.object({
   mode: z.enum(["replace", "merge"]).default("replace"),
-  snapshot: ArchiveSnapshotSchema,
+  snapshot: ImportableArchiveSnapshotSchema,
 });
 
 export const ArchiveImportResultSchema = z.object({
@@ -1613,6 +1661,8 @@ export const ArchiveImportResultSchema = z.object({
   mode: z.enum(["replace", "merge"]),
   documentCount: z.number().int().nonnegative(),
   fileCount: z.number().int().nonnegative(),
+  /** What the snapshot could not provide and what the import did about it. */
+  warnings: z.array(z.string()),
 });
 
 export const WatchFolderScanRequestSchema = z.object({
@@ -1659,7 +1709,12 @@ export const WatchFolderScanItemSchema = z.object({
   reason: z.string().min(1),
   mimeType: z.string().min(1).nullable(),
   failureCode: z
-    .enum(["mime_type_missing", "mime_type_not_allowed", "upload_failed"])
+    .enum([
+      "mime_type_missing",
+      "mime_type_not_allowed",
+      "upload_failed",
+      "archive_import_running",
+    ])
     .nullable(),
   detail: z.string().nullable(),
 });
@@ -1831,6 +1886,7 @@ export type ArchiveProcessingJob = z.infer<typeof ArchiveProcessingJobSchema>;
 export type ArchiveAuditEvent = z.infer<typeof ArchiveAuditEventSchema>;
 export type ArchiveDerivedObject = z.infer<typeof ArchiveDerivedObjectSchema>;
 export type ArchiveSnapshot = z.infer<typeof ArchiveSnapshotSchema>;
+export type ImportableArchiveSnapshot = z.infer<typeof ImportableArchiveSnapshotSchema>;
 export type ArchiveImportRequest = z.infer<typeof ArchiveImportRequestSchema>;
 export type ArchiveImportResult = z.infer<typeof ArchiveImportResultSchema>;
 export type WatchFolderScanRequest = z.infer<typeof WatchFolderScanRequestSchema>;

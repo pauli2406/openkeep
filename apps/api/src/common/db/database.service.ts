@@ -4,6 +4,8 @@ import type { Pool } from "pg";
 
 import { AppConfigService } from "../config/app-config.service";
 
+export type DatabaseTransaction = Parameters<Parameters<OpenKeepDatabase["transaction"]>[0]>[0];
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   readonly db: OpenKeepDatabase;

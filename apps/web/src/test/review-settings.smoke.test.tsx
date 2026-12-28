@@ -542,7 +542,7 @@ describe("settings smoke", () => {
     });
   });
 
-  it("imports an archive snapshot and shows the result", async () => {
+  it("replaces the archive only after a confirmation and shows the result", async () => {
     const importCalls: unknown[] = [];
 
     server.use(
@@ -576,6 +576,15 @@ describe("settings smoke", () => {
     await user.paste(snapshotJson);
 
     await user.click(screen.getByRole("button", { name: /import snapshot/i }));
+    const question = await screen.findByRole("alertdialog", { name: "Replace the archive?" });
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(importCalls).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: /import snapshot/i }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }),
+    );
 
     await waitFor(() => {
       expect(importCalls.length).toBe(1);
@@ -583,5 +592,11 @@ describe("settings smoke", () => {
     });
 
     expect(await screen.findByText("Last Import Result")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Import mode" }));
+    await user.click(await screen.findByRole("option", { name: "Merge" }));
+    await user.click(screen.getByRole("button", { name: /import snapshot/i }));
+    await waitFor(() => expect(importCalls).toHaveLength(2));
+    expect(importCalls[1]).toMatchObject({ mode: "merge" });
   });
 });

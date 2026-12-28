@@ -149,8 +149,18 @@ Common causes:
 
 Look for:
 
-- item-level reasons in the watch-folder scan result
+- item-level reasons in the watch-folder scan result. `will_be_retried` means that an archive
+  import was running: the file is still in the watch folder, so scan again after the import
 - audit event `archive.watch_folder_scanned`
+
+## Repair a Document Whose Original File Is Missing
+
+Versions that recorded a file before storing it could leave a document without its
+original when object storage failed during the upload. Such a document fails processing
+and its download returns an error.
+
+1. upload the same file again; the archive stores the missing bytes
+2. reprocess the original document, or delete it and keep the new upload
 
 ## Investigate Search Problems
 

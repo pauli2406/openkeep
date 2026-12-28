@@ -1,5 +1,5 @@
-import { randomUUID } from "crypto";
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { createHash, randomUUID } from "crypto";
+import { mkdtemp, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { resolve } from "path";
 
@@ -11,20 +11,25 @@ import { GenericContainer, Wait } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  categories,
+  correspondentAliases,
   correspondents,
   documentChunks,
   documentChunkEmbeddings,
   documentFiles,
   documentPages,
+  documentQaHistory,
   documentTagLinks,
   documentTextBlocks,
   documentTypes,
   documents,
+  notifications,
   processingJobs,
   tags,
   users,
 } from "@openkeep/db";
 import { createApp } from "../src/bootstrap";
+import { lockArchiveForImport } from "../src/common/db/archive-lock";
 import { DatabaseService } from "../src/common/db/database.service";
 import { ObjectStorageService } from "../src/common/storage/storage.service";
 import { DocumentsService } from "../src/documents/documents.service";
@@ -32,7 +37,11 @@ import { CorrespondentIntelligenceService } from "../src/explorer/correspondent-
 import { ExplorerService } from "../src/explorer/explorer.service";
 import { padEmbedding, serializeHalfVector } from "../src/processing/embedding.util";
 import { ProcessingService } from "../src/processing/processing.service";
-import { DEFAULT_DOCUMENT_TYPE_NAMES } from "../src/taxonomies/default-document-types";
+import { categorySlug, createDefaultCategoryValues } from "../src/taxonomies/default-categories";
+import {
+  DEFAULT_DOCUMENT_TYPE_NAMES,
+  createDefaultDocumentTypeValues,
+} from "../src/taxonomies/default-document-types";
 
 const shouldRun = process.env.RUN_TESTCONTAINERS === "1";
 const migrationsFolder = resolve(__dirname, "../../../packages/db/migrations");
@@ -202,8 +211,9 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
 
     const created = await createApp();
     app = created.app;
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    // supertest connects to 127.0.0.1 but lets a server that is not listening pick
+    // a free port on ::, which another process may already use on 127.0.0.1.
+    await app.listen(0, "127.0.0.1");
     databaseService = app.get(DatabaseService);
     storageService = app.get(ObjectStorageService);
     processingService = app.get(ProcessingService);
@@ -2893,12 +2903,13 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
     expect(secondScan.body.items[0]?.failureCode).toBeNull();
     expect(secondScan.body.history.length).toBeGreaterThan(0);
 
+    await storeMatchingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
 
     expect(exportResponse.status).toBe(200);
-    expect(exportResponse.body.version).toBe(1);
+    expect(exportResponse.body.version).toBe(2);
     expect(exportResponse.body.documents.length).toBeGreaterThan(0);
     expect(
       exportResponse.body.files.some(
@@ -2906,29 +2917,12 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       ),
     ).toBe(true);
 
-    const importableSnapshot = {
-      ...exportResponse.body,
-      files: exportResponse.body.files.map((file: { contentBase64: string | null }) => ({
-        ...file,
-        contentBase64:
-          file.contentBase64 ?? Buffer.from("placeholder-binary", "utf8").toString("base64"),
-      })),
-      derivedObjects: exportResponse.body.derivedObjects.map(
-        (object: { contentBase64: string | null }) => ({
-          ...object,
-          contentBase64:
-            object.contentBase64 ??
-            Buffer.from("placeholder-derived", "utf8").toString("base64"),
-        }),
-      ),
-    };
-
     const importResponse = await request(app.getHttpServer())
       .post("/api/archive/import")
       .set("Authorization", `Bearer ${accessToken}`)
       .send({
         mode: "replace",
-        snapshot: importableSnapshot,
+        snapshot: exportResponse.body,
       });
 
     expect(importResponse.status).toBe(201);
@@ -3231,7 +3225,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
           files: [
             {
               id: targetFile.id,
-              checksum: "c".repeat(64),
+              checksum: createHash("sha256").update("target-file-replaced").digest("hex"),
               storageKey: targetFileKey,
               originalFilename: "merge-target-updated.pdf",
               mimeType: "application/pdf",
@@ -3868,6 +3862,7 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
   });
 
   it("rejects malformed archive snapshots before replacing stored data", async () => {
+    await storeMatchingOriginals();
     const exportResponse = await request(app.getHttpServer())
       .get("/api/archive/export")
       .set("Authorization", `Bearer ${accessToken}`);
@@ -3895,5 +3890,911 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
 
     expect(documentsResponse.status).toBe(200);
     expect(documentsResponse.body.total).toBeGreaterThan(0);
+  });
+
+  const settle = () => new Promise((done) => setTimeout(done, 500));
+
+  /** Holds the next call of a storage method until released. */
+  const holdNext = (method: "uploadBuffer" | "deleteObject", outcome?: Error) => {
+    let release!: () => void;
+    let reached!: () => void;
+    const released = new Promise<void>((done) => (release = done));
+    const started = new Promise<void>((done) => (reached = done));
+    const original = storageService[method].bind(storageService) as (
+      ...args: unknown[]
+    ) => Promise<never>;
+    const spy = vi
+      .spyOn(storageService, method)
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        reached();
+        await released;
+        if (outcome) {
+          throw outcome;
+        }
+        return original(...args);
+      });
+    return { started, release, restore: () => spy.mockRestore() };
+  };
+
+  /** Many fixtures above record a file without its bytes, which an export refuses. */
+  const storeMatchingOriginals = async () => {
+    const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+    for (const file of await databaseService.db.select().from(documentFiles)) {
+      const stored = await storageService.downloadToBuffer(file.storageKey);
+      if (!stored || sha256(stored) !== file.checksum) {
+        const bytes = Buffer.from(file.storageKey);
+        await storageService.uploadBuffer(file.storageKey, bytes, file.mimeType);
+        await databaseService.db
+          .update(documentFiles)
+          .set({ checksum: sha256(bytes) })
+          .where(eq(documentFiles.id, file.id));
+      }
+    }
+  };
+
+  describe("stored binaries of uploads", () => {
+    const checksumOf = (buffer: Buffer) => createHash("sha256").update(buffer).digest("hex");
+    const upload = (buffer: Buffer, filename = "upload.txt") =>
+      request(app.getHttpServer())
+        .post("/api/documents")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .attach("file", buffer, { filename, contentType: "text/plain" });
+    const storedBytes = (checksum: string) =>
+      storageService.downloadToBuffer(`documents/${checksum}`).catch(() => null);
+    const documentsWithChecksum = async (checksum: string) =>
+      (
+        await databaseService.pool.query<{ id: string }>(
+          `SELECT d.id FROM documents d
+           INNER JOIN document_files f ON f.id = d.file_id
+           WHERE f.checksum = $1`,
+          [checksum],
+        )
+      ).rows;
+
+    it("leaves no file record behind when storing fails, so a retry stores the bytes", async () => {
+      const buffer = Buffer.from(`storage-outage-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const spy = vi
+        .spyOn(storageService, "uploadBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+
+      try {
+        expect((await upload(buffer)).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const files = await databaseService.db
+        .select()
+        .from(documentFiles)
+        .where(eq(documentFiles.checksum, checksum));
+      expect(files).toEqual([]);
+
+      expect((await upload(buffer)).status).toBe(201);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("repairs a file record whose object is missing when the same bytes arrive again", async () => {
+      const buffer = Buffer.from(`broken-record-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      await databaseService.db.insert(documentFiles).values({
+        checksum,
+        storageKey: `documents/${checksum}`,
+        originalFilename: "broken.txt",
+        mimeType: "text/plain",
+        sizeBytes: buffer.length,
+      });
+
+      expect((await upload(buffer)).status).toBe(201);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("imports a watch-folder file whose earlier upload never reached storage", async () => {
+      const buffer = Buffer.from(`watch-broken-record-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      await databaseService.db.insert(documentFiles).values({
+        checksum,
+        storageKey: `documents/${checksum}`,
+        originalFilename: "watch-retry.txt",
+        mimeType: "text/plain",
+        sizeBytes: buffer.length,
+      });
+      await writeFile(resolve(watchFolderPath, `watch-retry-${randomUUID()}.txt`), buffer);
+
+      const scan = await request(app.getHttpServer())
+        .post("/api/archive/watch-folder/scan")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({});
+
+      expect(scan.body.items.map((item: { action: string }) => item.action)).toEqual(["imported"]);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("stores the bytes before the document, also while an identical upload is still storing", async () => {
+      const buffer = Buffer.from(`slow-store-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const hold = holdNext("uploadBuffer");
+
+      try {
+        const first = upload(buffer, "first.txt").then((response) => response);
+        await hold.started;
+        const second = await Promise.race([
+          upload(buffer, "second.txt"),
+          new Promise<never>((_, fail) =>
+            setTimeout(() => fail(new Error("the second upload waits for the first")), 10_000),
+          ),
+        ]);
+        expect(second.status).toBe(201);
+        expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+        expect(await storedBytes(checksum)).toEqual(buffer);
+
+        hold.release();
+        expect((await first).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(2);
+    });
+
+    it("keeps an upload intact when an overlapping identical one fails to store", async () => {
+      const buffer = Buffer.from(`first-fails-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const hold = holdNext("uploadBuffer", new Error("simulated storage outage"));
+
+      try {
+        const first = upload(buffer, "first.txt").then((response) => response);
+        await hold.started;
+        const second = upload(buffer, "second.txt").then((response) => response);
+        await settle();
+
+        hold.release();
+        expect((await first).status).toBe(500);
+        expect((await second).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+
+    it("keeps the bytes of a re-upload that overlaps the deletion of the last document", async () => {
+      const buffer = Buffer.from(`delete-race-${randomUUID()}`);
+      const checksum = checksumOf(buffer);
+      const original = await upload(buffer);
+      const hold = holdNext("deleteObject");
+
+      try {
+        const deletion = request(app.getHttpServer())
+          .delete(`/api/documents/${original.body.id}`)
+          .set("Authorization", `Bearer ${accessToken}`)
+          .then((response) => response);
+        await hold.started;
+        const reupload = upload(buffer).then((response) => response);
+        await settle();
+
+        hold.release();
+        expect((await deletion).status).toBe(200);
+        expect((await reupload).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await documentsWithChecksum(checksum)).toHaveLength(1);
+      expect(await storedBytes(checksum)).toEqual(buffer);
+    });
+  });
+
+  describe("archive snapshots across instances and format versions", () => {
+    type Snapshot = Record<string, any>;
+
+    /** What a newly set up instance looks like: seeded taxonomies with their own ids. */
+    const becomeFreshInstance = async () => {
+      await databaseService.pool.query(
+        `TRUNCATE documents, document_files, tags, document_types, correspondents, audit_events CASCADE`,
+      );
+      await databaseService.db.delete(categories);
+      await databaseService.db.insert(categories).values(createDefaultCategoryValues());
+      await databaseService.db.insert(documentTypes).values(createDefaultDocumentTypeValues());
+    };
+
+    const exportSnapshot = async (): Promise<Snapshot> => {
+      const response = await request(app.getHttpServer())
+        .get("/api/archive/export")
+        .set("Authorization", `Bearer ${accessToken}`);
+      expect(response.status).toBe(200);
+      return response.body;
+    };
+
+    const importSnapshot = (mode: "replace" | "merge", snapshot: Snapshot) =>
+      request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ mode, snapshot });
+
+    /** The same archive as written by an instance that predates format version 2. */
+    const asVersion1 = ({
+      categories: _categories,
+      correspondentAliases: _aliases,
+      documentQaHistory: _qaHistory,
+      ...rest
+    }: Snapshot): Snapshot => ({ ...rest, version: 1 });
+
+    const categoryBySlug = async (slug: string) => {
+      const [category] = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.slug, slug));
+      return category;
+    };
+
+    const seedCorrespondent = async (name: string, categoryId: string | null) => {
+      const key = name.toLowerCase().replace(/\s+/g, "-");
+      const [correspondent] = await databaseService.db
+        .insert(correspondents)
+        .values({
+          name,
+          slug: key,
+          normalizedName: key,
+          categoryId,
+          categorySource: categoryId ? "manual" : null,
+        })
+        .returning();
+      await databaseService.db.insert(correspondentAliases).values({
+        correspondentId: correspondent.id,
+        alias: `${name} Alias`,
+        normalizedAlias: `${key}-alias`,
+        source: "merge",
+        confidence: "0.91",
+      });
+      return correspondent;
+    };
+
+    const seedDocument = async (title: string, correspondentId: string | null = null) => {
+      const checksum = createHash("sha256").update(title).digest("hex");
+      const storageKey = `documents/${checksum}`;
+      await storageService.uploadBuffer(storageKey, Buffer.from(title), "text/plain");
+      const [file] = await databaseService.db
+        .insert(documentFiles)
+        .values({
+          checksum,
+          storageKey,
+          originalFilename: `${title}.txt`,
+          mimeType: "text/plain",
+          sizeBytes: title.length,
+        })
+        .returning();
+      const [document] = await databaseService.db
+        .insert(documents)
+        .values({
+          ownerUserId,
+          fileId: file.id,
+          title,
+          mimeType: "text/plain",
+          status: "ready",
+          dueDate: new Date("2026-06-20"),
+          correspondentId,
+        })
+        .returning();
+      await databaseService.db.insert(documentQaHistory).values({
+        documentId: document.id,
+        userId: ownerUserId,
+        question: `Question about ${title}`,
+        answer: `Answer about ${title}`,
+        citations: [{ chunkIndex: 0, pageFrom: 1, pageTo: 1, quote: title, score: 0.8 }],
+      });
+      await databaseService.db.insert(notifications).values({
+        userId: ownerUserId,
+        documentId: document.id,
+        window: "upcoming",
+        dueDate: new Date("2026-06-20"),
+        readAt: new Date("2026-06-14T08:00:00.000Z"),
+      });
+      return document;
+    };
+
+    const storedQuestions = async () =>
+      (await databaseService.db.select().from(documentQaHistory))
+        .map((row) => row.question)
+        .sort();
+    const storedAliases = async () =>
+      (await databaseService.db.select().from(correspondentAliases))
+        .map((row) => row.alias)
+        .sort();
+    const storedCategoryOf = async (correspondentId: string) => {
+      const [row] = await databaseService.db
+        .select({
+          slug: categories.slug,
+          name: categories.name,
+          source: correspondents.categorySource,
+        })
+        .from(correspondents)
+        .leftJoin(categories, eq(correspondents.categoryId, categories.id))
+        .where(eq(correspondents.id, correspondentId));
+      return row;
+    };
+
+    it("moves categories, aliases, and Q&A history to an instance with other category ids", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      await databaseService.db
+        .update(categories)
+        .set({ name: "Wohnen" })
+        .where(eq(categories.id, housing.id));
+      const [custom] = await databaseService.db
+        .insert(categories)
+        .values({ name: "Garden", slug: "garden" })
+        .returning();
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const nursery = await seedCorrespondent("Nursery", custom.id);
+      const lease = await seedDocument("Lease", landlord.id);
+
+      const snapshot = await exportSnapshot();
+
+      await becomeFreshInstance();
+      const [foreignCustom] = await databaseService.db
+        .insert(categories)
+        .values({ name: "Only here", slug: "only-here" })
+        .returning();
+      const targetHousing = await categoryBySlug("housing");
+      expect(targetHousing.id).not.toBe(housing.id);
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      expect(response.body.warnings).toEqual([]);
+      expect(snapshot.version).toBe(2);
+
+      expect(await storedCategoryOf(landlord.id)).toEqual({
+        slug: "housing",
+        name: "Wohnen",
+        source: "manual",
+      });
+      expect(await storedCategoryOf(nursery.id)).toEqual({
+        slug: "garden",
+        name: "Garden",
+        source: "manual",
+      });
+      expect((await categoryBySlug("housing")).id).toBe(targetHousing.id);
+      expect(await categoryBySlug(foreignCustom.slug)).toBeUndefined();
+      const builtins = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.builtin, true));
+      expect(builtins).toHaveLength(createDefaultCategoryValues().length);
+
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Nursery Alias"]);
+      const [qaEntry] = await databaseService.db.select().from(documentQaHistory);
+      expect(qaEntry).toMatchObject({
+        documentId: lease.id,
+        userId: ownerUserId,
+        question: "Question about Lease",
+        answer: "Answer about Lease",
+        citations: [{ chunkIndex: 0, pageFrom: 1, pageTo: 1, quote: "Lease", score: 0.8 }],
+      });
+    });
+
+    it("replaces the archive with the snapshot and keeps reminder state of remaining documents", async () => {
+      await becomeFreshInstance();
+      const landlord = await seedCorrespondent("Landlord", null);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = await exportSnapshot();
+      await seedCorrespondent("Latecomer", null);
+      await seedDocument("Added later");
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+
+      expect(await storedAliases()).toEqual(["Landlord Alias"]);
+      expect(await storedQuestions()).toEqual(["Question about Lease"]);
+      const reminders = await databaseService.db.select().from(notifications);
+      expect(reminders.map((row) => [row.documentId, row.readAt?.toISOString()])).toEqual([
+        [lease.id, "2026-06-14T08:00:00.000Z"],
+      ]);
+      expect(response.body.warnings).toEqual([]);
+    });
+
+    it("replaces from a version 1 snapshot without silently dropping what it cannot contain", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const stranger = await seedCorrespondent("Stranger", housing.id);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = asVersion1(await exportSnapshot());
+      snapshot.correspondents.find((row: { id: string }) => row.id === stranger.id).categoryId =
+        randomUUID();
+      await seedCorrespondent("Latecomer", null);
+      await seedDocument("Added later");
+      await databaseService.db.insert(categories).values({ name: "Garden", slug: "garden" });
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+
+      expect(await storedQuestions()).toEqual(["Question about Lease"]);
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Stranger Alias"]);
+      const reminders = await databaseService.db.select().from(notifications);
+      expect(reminders.map((row) => row.documentId)).toEqual([lease.id]);
+      expect(await categoryBySlug("garden")).toBeDefined();
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({
+        slug: "housing",
+        source: "manual",
+      });
+      expect(await storedCategoryOf(stranger.id)).toEqual({
+        slug: null,
+        name: null,
+        source: null,
+      });
+
+      const warnings = response.body.warnings.join("\n");
+      expect(warnings).toContain("format version 1");
+      expect(warnings).toMatch(/Q&A history: kept 1 .* removed 1 /);
+      expect(warnings).toMatch(/aliases: kept 2 .* removed 1 /);
+      expect(warnings).toMatch(/^1 correspondent.* category/m);
+    });
+
+    it("merges categories, aliases, and Q&A history without removing local entries", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const lease = await seedDocument("Lease", landlord.id);
+      const snapshot = await exportSnapshot();
+
+      const finance = await categoryBySlug("finance");
+      await databaseService.db
+        .update(correspondents)
+        .set({ categoryId: finance.id })
+        .where(eq(correspondents.id, landlord.id));
+      await databaseService.db.delete(correspondentAliases);
+      await seedCorrespondent("Latecomer", null);
+      await databaseService.db.insert(documentQaHistory).values({
+        documentId: lease.id,
+        userId: ownerUserId,
+        question: "Asked after the export",
+        answer: "Still here",
+      });
+
+      const untouched = await importSnapshot("merge", asVersion1(snapshot));
+      expect(untouched.status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({ slug: "finance" });
+
+      const response = await importSnapshot("merge", snapshot);
+      expect(response.status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({ slug: "housing" });
+      expect(await storedAliases()).toEqual(["Landlord Alias", "Latecomer Alias"]);
+      expect(await storedQuestions()).toEqual(["Asked after the export", "Question about Lease"]);
+      expect(await databaseService.db.select().from(notifications)).toHaveLength(1);
+    });
+
+    it("refuses a snapshot whose correspondent points at a category it does not contain", async () => {
+      await becomeFreshInstance();
+      await seedCorrespondent("Landlord", (await categoryBySlug("housing")).id);
+      const snapshot = await exportSnapshot();
+      snapshot.categories = [];
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(400);
+      expect(await storedAliases()).toEqual(["Landlord Alias"]);
+    });
+
+    it("exports and imports taxonomies whose names have no Latin transliteration", async () => {
+      await becomeFreshInstance();
+      const created = await request(app.getHttpServer())
+        .post("/api/taxonomies/categories")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ name: "\u{1F3E1}" });
+      expect(created.body.slug).toMatch(/^category-[0-9a-f]{16}$/);
+      await databaseService.db.insert(documentTypes).values({ name: "\u767C\u7968", slug: "" });
+      const garden = await seedCorrespondent("Nursery", created.body.id);
+
+      const snapshot = await exportSnapshot();
+      await becomeFreshInstance();
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+      expect(await storedCategoryOf(garden.id)).toMatchObject({ name: "\u{1F3E1}" });
+    });
+
+    it("migrates stored empty category slugs to the slug the API computes", async () => {
+      await becomeFreshInstance();
+      const name = "  \u65E5\u672C\u8A9E   \u{1F3E1} ";
+      const [category] = await databaseService.db
+        .insert(categories)
+        .values({ name, slug: "" })
+        .returning();
+
+      await databaseService.pool.query(
+        await readFile(resolve(migrationsFolder, "0021_category_slug_fallback.sql"), "utf8"),
+      );
+
+      const [migrated] = await databaseService.db
+        .select()
+        .from(categories)
+        .where(eq(categories.id, category.id));
+      expect(migrated.slug).toBe(categorySlug(name));
+    });
+
+    it("keeps categories when the snapshot predates them and lacks the field", async () => {
+      await becomeFreshInstance();
+      const housing = await categoryBySlug("housing");
+      const landlord = await seedCorrespondent("Landlord", housing.id);
+      const snapshot = asVersion1(await exportSnapshot());
+      for (const row of snapshot.correspondents) {
+        delete row.categoryId;
+        delete row.categorySource;
+      }
+
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+      expect(await storedCategoryOf(landlord.id)).toMatchObject({
+        slug: "housing",
+        source: "manual",
+      });
+    });
+
+    it("leaves out file records no document uses and searchable PDFs that are gone", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: `documents/${lease.id}/derived/gone.pdf` })
+        .where(eq(documents.id, lease.id));
+      await databaseService.db.insert(documentFiles).values({
+        checksum: "e".repeat(64),
+        storageKey: `documents/${"e".repeat(64)}`,
+        originalFilename: "left-over.txt",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      });
+
+      const snapshot = await exportSnapshot();
+      expect(snapshot.files.map((file: { id: string }) => file.id)).toEqual([lease.fileId]);
+      expect(snapshot.documents[0].searchablePdfStorageKey).toBeNull();
+      expect((await importSnapshot("replace", snapshot)).status).toBe(201);
+    });
+
+    it("fails the export and names the document when its original cannot be read", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const exportArchive = () =>
+        request(app.getHttpServer())
+          .get("/api/archive/export")
+          .set("Authorization", `Bearer ${accessToken}`);
+
+      const spy = vi
+        .spyOn(storageService, "downloadToBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+      try {
+        expect((await exportArchive()).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      await storageService.uploadBuffer(file.storageKey, Buffer.from("damaged"), "text/plain");
+      const damaged = await exportArchive();
+      expect(damaged.status).toBe(409);
+      expect(damaged.body.message).toContain(`"Lease" (${lease.id})`);
+
+      await storageService.deleteObject(file.storageKey);
+      const missing = await exportArchive();
+      expect(missing.status).toBe(409);
+      expect(missing.body.message).toContain(`"Lease" (${lease.id})`);
+    });
+
+    it("exports the rest when a document is deleted before its original is read", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const doomed = await seedDocument("Doomed");
+      const [doomedFile] = await databaseService.db
+        .select()
+        .from(documentFiles)
+        .where(eq(documentFiles.id, doomed.fileId));
+
+      const download = storageService.downloadToBuffer.bind(storageService);
+      const spy = vi.spyOn(storageService, "downloadToBuffer").mockImplementation(async (key) => {
+        if (key === doomedFile.storageKey) {
+          await documentsService.deleteDocument(doomed.id, { userId: ownerUserId } as never);
+        }
+        return download(key);
+      });
+      try {
+        const snapshot = await exportSnapshot();
+        expect(snapshot.documents.map((row: { id: string }) => row.id)).toEqual([lease.id]);
+        expect(snapshot.files).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("refuses an original that does not match its checksum and stores nothing", async () => {
+      await becomeFreshInstance();
+      await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const snapshot = await exportSnapshot();
+      await storageService.deleteObject(file.storageKey);
+      snapshot.files[0].contentBase64 = Buffer.from("other bytes").toString("base64");
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain(file.storageKey);
+      expect(await storageService.objectExists(file.storageKey)).toBe(false);
+      expect(await databaseService.db.select().from(documents)).toHaveLength(1);
+    });
+
+    it("imports older files that contain unreadable objects no document needs", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const snapshot = asVersion1(await exportSnapshot());
+      const pdfKey = `documents/${lease.id}/derived/gone.pdf`;
+      snapshot.documents[0].searchablePdfStorageKey = pdfKey;
+      snapshot.derivedObjects.push({ storageKey: pdfKey, contentBase64: null });
+      snapshot.files.push({
+        ...snapshot.files[0],
+        id: randomUUID(),
+        checksum: "f".repeat(64),
+        storageKey: `documents/${"f".repeat(64)}`,
+        contentBase64: null,
+      });
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      expect(response.body.warnings[0]).toMatch(/^1 document\(s\) .* searchable PDF/);
+      expect(await databaseService.db.select().from(documentFiles)).toHaveLength(1);
+    });
+
+    /** A document with a searchable PDF, and a snapshot that fails at the last insert. */
+    const prepareFailingImport = async () => {
+      await becomeFreshInstance();
+      const landlord = await seedCorrespondent("Landlord", null);
+      const lease = await seedDocument("Lease", landlord.id);
+      const pdfKey = `documents/${lease.id}/derived/searchable.pdf`;
+      await storageService.uploadBuffer(pdfKey, Buffer.from("current pdf"), "application/pdf");
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: pdfKey })
+        .where(eq(documents.id, lease.id));
+      const [file] = await databaseService.db.select().from(documentFiles);
+
+      const snapshot = await exportSnapshot();
+      snapshot.derivedObjects[0].contentBase64 = Buffer.from("other pdf").toString("base64");
+      // PostgreSQL text cannot hold a NUL character.
+      snapshot.documentQaHistory[0].question = "\u0000";
+      return { snapshot, lease, pdfKey, originalKey: file.storageKey };
+    };
+
+    it.each(["replace", "merge"] as const)(
+      "leaves rows and objects as they were when a %s fails at the end",
+      async (mode) => {
+        const { snapshot, lease, pdfKey, originalKey } = await prepareFailingImport();
+        const addedBytes = Buffer.from(randomUUID());
+        const added = createHash("sha256").update(addedBytes).digest("hex");
+        const addedPdfKey = `documents/${randomUUID()}/derived/new.pdf`;
+        snapshot.files.push({
+          ...snapshot.files[0],
+          id: randomUUID(),
+          checksum: added,
+          storageKey: `documents/${added}`,
+          contentBase64: addedBytes.toString("base64"),
+        });
+        snapshot.derivedObjects.push({
+          storageKey: addedPdfKey,
+          contentBase64: Buffer.from("new pdf").toString("base64"),
+        });
+
+        expect((await importSnapshot(mode, snapshot)).status).toBe(500);
+
+        const rows = await databaseService.db.select().from(documents);
+        expect(rows.map((row) => row.id)).toEqual([lease.id]);
+        expect(await storedQuestions()).toEqual(["Question about Lease"]);
+        expect(await storedAliases()).toEqual(["Landlord Alias"]);
+        expect(await databaseService.db.select().from(notifications)).toHaveLength(1);
+        expect((await storageService.downloadToBuffer(originalKey))?.toString()).toBe("Lease");
+        expect((await storageService.downloadToBuffer(pdfKey))?.toString()).toBe("current pdf");
+        expect(await storageService.objectExists(addedPdfKey)).toBe(false);
+        // Another upload may rely on content-addressed bytes, so they stay.
+        expect(await storageService.objectExists(`documents/${added}`)).toBe(true);
+      },
+    );
+
+    it("does not delete an existing object it could not read", async () => {
+      const { snapshot, pdfKey, originalKey } = await prepareFailingImport();
+      const spy = vi
+        .spyOn(storageService, "downloadToBuffer")
+        .mockRejectedValueOnce(new Error("simulated storage outage"));
+      try {
+        expect((await importSnapshot("merge", snapshot)).status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await storageService.downloadToBuffer(originalKey))?.toString()).toBe("Lease");
+      expect((await storageService.downloadToBuffer(pdfKey))?.toString()).toBe("current pdf");
+    });
+
+    it("turns uploads and deletions away while an import runs", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const snapshot = await exportSnapshot();
+      await storageService.deleteObject(file.storageKey);
+      const uploadOther = () =>
+        request(app.getHttpServer())
+          .post("/api/documents")
+          .set("Authorization", `Bearer ${accessToken}`)
+          .attach("file", Buffer.from(`during-import-${randomUUID()}`), "other.txt");
+      const deleteLease = () =>
+        request(app.getHttpServer())
+          .delete(`/api/documents/${lease.id}`)
+          .set("Authorization", `Bearer ${accessToken}`);
+
+      const hold = holdNext("uploadBuffer");
+      try {
+        const running = importSnapshot("replace", snapshot).then((response) => response);
+        await hold.started;
+        expect((await uploadOther()).status).toBe(503);
+        expect((await deleteLease()).status).toBe(503);
+
+        hold.release();
+        expect((await running).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect((await uploadOther()).status).toBe(201);
+      expect((await deleteLease()).status).toBe(200);
+    });
+
+    it("leaves watch-folder files in place while an import runs", async () => {
+      await becomeFreshInstance();
+      await seedDocument("Lease");
+      const [file] = await databaseService.db.select().from(documentFiles);
+      const snapshot = await exportSnapshot();
+      await storageService.deleteObject(file.storageKey);
+      const watchedFile = resolve(watchFolderPath, `during-import-${randomUUID()}.txt`);
+      await writeFile(watchedFile, `during-import-${randomUUID()}`);
+      const scan = async () => {
+        const response = await request(app.getHttpServer())
+          .post("/api/archive/watch-folder/scan")
+          .set("Authorization", `Bearer ${accessToken}`)
+          .send({});
+        return response.body.items;
+      };
+
+      const hold = holdNext("uploadBuffer");
+      try {
+        const running = importSnapshot("replace", snapshot).then((response) => response);
+        await hold.started;
+        expect(await scan()).toMatchObject([
+          {
+            path: watchedFile,
+            action: "failed",
+            reason: "will_be_retried",
+            failureCode: "archive_import_running",
+            destinationPath: null,
+          },
+        ]);
+
+        hold.release();
+        expect((await running).status).toBe(201);
+      } finally {
+        hold.release();
+        hold.restore();
+      }
+
+      expect(await scan()).toMatchObject([{ path: watchedFile, action: "imported" }]);
+    });
+
+    it("removes a replaced searchable PDF only when nothing can refer to it", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const copy = await seedDocument("Copy");
+      const reprocess = async (documentId: string, oldKey: string) => {
+        await storageService.uploadBuffer(oldKey, Buffer.from("old pdf"), "application/pdf");
+        await databaseService.db
+          .update(documents)
+          .set({ searchablePdfStorageKey: oldKey })
+          .where(eq(documents.id, documentId));
+        const spy = vi
+          .spyOn(processingService as any, "persistSearchablePdf")
+          .mockResolvedValue(`documents/${documentId}/derived/${randomUUID()}.pdf`);
+        try {
+          await processingService.processDocument({
+            documentId,
+            force: true,
+            parseProvider: "local-ocr",
+          });
+        } finally {
+          spy.mockRestore();
+        }
+        return storageService.objectExists(oldKey);
+      };
+
+      const sharedKey = `documents/${copy.id}/derived/shared.pdf`;
+      await databaseService.db
+        .update(documents)
+        .set({ searchablePdfStorageKey: sharedKey })
+        .where(eq(documents.id, copy.id));
+      expect(await reprocess(lease.id, sharedKey)).toBe(true);
+
+      await databaseService.db.transaction(async (runningImport) => {
+        await lockArchiveForImport(runningImport);
+        expect(await reprocess(lease.id, `documents/${lease.id}/derived/1.pdf`)).toBe(true);
+      });
+
+      expect(await reprocess(lease.id, `documents/${lease.id}/derived/2.pdf`)).toBe(false);
+    });
+
+    it.each([
+      ["replace", "documents", "document_pages"],
+      ["replace", "categories", "documents"],
+      ["merge", "documents", "document_files"],
+    ] as const)(
+      "lets a %s wait for a transaction that locks %s before %s",
+      async (mode, first, second) => {
+        await becomeFreshInstance();
+        await seedDocument("Lease");
+        const snapshot = await exportSnapshot();
+        const worker = await databaseService.pool.connect();
+
+        try {
+          await worker.query("BEGIN");
+          await worker.query(`UPDATE ${first} SET id = id`);
+          const running = importSnapshot(mode, snapshot).then((response) => response);
+          await settle();
+          await worker.query(`UPDATE ${second} SET id = id`);
+          await worker.query("COMMIT");
+          expect((await running).status).toBe(201);
+        } finally {
+          worker.release(true);
+        }
+      },
+    );
+
+    it("imports a snapshot of realistic size", async () => {
+      await becomeFreshInstance();
+      const lease = await seedDocument("Lease");
+      const lineCount = 12_000;
+      await databaseService.pool.query(
+        `INSERT INTO document_text_blocks (document_id, page_number, line_index, text)
+         SELECT $1::uuid, 1, line, repeat('text ', 20) FROM generate_series(0, $2::int - 1) line`,
+        [lease.id, lineCount],
+      );
+      const snapshot = await exportSnapshot();
+      expect(JSON.stringify(snapshot).length).toBeGreaterThan(1024 * 1024);
+
+      const response = await importSnapshot("replace", snapshot);
+      expect(response.status).toBe(201);
+      const blocks = await databaseService.pool.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM document_text_blocks",
+      );
+      expect(blocks.rows[0]?.count).toBe(lineCount);
+    });
+
+    it("accepts large bodies only on the import route and only from signed-in callers", async () => {
+      const body = { mode: "replace", padding: "x".repeat(2 * 1024 * 1024) };
+
+      // Malformed JSON answers 400 once the body is parsed, so a 401 proves that
+      // the caller was turned away before that.
+      const anonymous = await request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Content-Type", "application/json")
+        .send("{ not json");
+      expect(anonymous.status).toBe(401);
+
+      const authenticated = await request(app.getHttpServer())
+        .post("/api/archive/import")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send(body);
+      expect(authenticated.status).toBe(400);
+
+      // Injected: over a socket the server hangs up while the client still writes.
+      const otherRoute = await app.inject({
+        method: "POST",
+        url: "/api/taxonomies/tags",
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: { name: body.padding },
+      });
+      expect(otherRoute.statusCode).toBe(413);
+    });
   });
 });

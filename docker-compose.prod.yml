@@ -51,6 +51,8 @@ x-app-env: &app-env
   LLM_STREAM_TIMEOUT_SECONDS: ${LLM_STREAM_TIMEOUT_SECONDS:-120}
   # RAG answer relevance threshold (cosine similarity); tune per embedding provider.
   ANSWER_MIN_CHUNK_SCORE: ${ANSWER_MIN_CHUNK_SCORE:-0.4}
+  # Largest archive snapshot POST /api/archive/import accepts (bytes).
+  ARCHIVE_IMPORT_MAX_BYTES: ${ARCHIVE_IMPORT_MAX_BYTES:-524288000}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   # Dead-man's-switch heartbeats: healthchecks.io ping URLs, one per process.
   # Empty = off. Setup in docs/operations/monitoring-and-health.md.

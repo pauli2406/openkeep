@@ -15,6 +15,15 @@ import { format } from "date-fns";
 import type { ReactNode } from "react";
 import { IconTile } from "@/components/layout/page";
 import { api, authFetch, getApiErrorMessage } from "@/lib/api";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -78,6 +87,7 @@ export function ArchiveOperationsSection() {
   const hostFileSaver = useHostFileSaver();
   const [snapshotText, setSnapshotText] = useState("");
   const [importMode, setImportMode] = useState<"replace" | "merge">("replace");
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [watchDryRun, setWatchDryRun] = useState(true);
   const [lastImportResult, setLastImportResult] = useState<string | null>(null);
   const [watchResult, setWatchResult] = useState<WatchFolderScanResponse | null>(null);
@@ -595,7 +605,10 @@ export function ArchiveOperationsSection() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => importMutation.mutate()}
+              onClick={() => {
+                if (importMode === "replace") setConfirmReplace(true);
+                else importMutation.mutate();
+              }}
               disabled={importMutation.isPending || !snapshotText.trim()}
             >
               {importMutation.isPending ? <Spinner /> : <Upload />}
@@ -635,6 +648,29 @@ export function ArchiveOperationsSection() {
           )}
         </section>
       </div>
+
+      <AlertDialog open={confirmReplace} onOpenChange={setConfirmReplace}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("settings.replaceArchiveTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.replaceArchiveDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("settings.cancel")}</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmReplace(false);
+                importMutation.mutate();
+              }}
+            >
+              {t("settings.replace")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SectionCard>
   );
 }

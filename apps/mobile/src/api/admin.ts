@@ -94,6 +94,8 @@ export type ArchiveImportResult = {
   mode: ArchiveImportMode;
   documentCount: number;
   fileCount: number;
+  /** Absent on servers that predate snapshot format version 2. */
+  warnings?: string[];
 };
 
 /** What the import sends: the parsed file, plus what the confirmation needs to say. */

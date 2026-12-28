@@ -42,6 +42,30 @@ Flow:
 6. worker queues embeddings when semantic indexing is configured
 7. document becomes available for explorer, search, review, and detail views
 
+Stored binaries:
+
+- originals are content-addressed (`documents/<sha256>`); identical bytes share one
+  `document_files` row and one object, however many documents point at them
+- an upload stores the object first and holds no database connection meanwhile. Then one
+  transaction, under a PostgreSQL advisory lock on the checksum, checks that the object
+  exists, stores it again if a deletion removed it in between, and inserts `document_files`
+  and `documents`. The rows become visible only once the bytes are stored, and a storage
+  failure answers with an error and leaves no row behind
+- deleting the last document that uses a file removes the object after the deletion has
+  committed, under the same lock and only if no upload has stored the file again
+- an archive import holds an archive-wide advisory lock from its first object to its commit.
+  Uploads and deletions take the same lock shared and answer `503` while an import runs
+- an import also locks every table it writes (`ARCHIVE_TABLES` and `categories`) before it
+  changes one. It never waits for a table while holding others, so it cannot deadlock with the
+  worker. A table with archive data that is added to the schema belongs in `ARCHIVE_TABLES`
+- an import never deletes a content-addressed object, even when it fails. Objects under
+  other keys are put back as they were
+- storage requests have time limits, so storage that stops answering cannot block the API or
+  keep the import lock. Only downloads streamed to a client or to a worker's file have none
+- an upload that finds a `document_files` row without an object (left behind by versions that
+  committed the row first) stores the bytes again. A watch-folder scan counts a file as a
+  duplicate only when a document uses it and its object exists
+
 Text block geometry:
 
 - `document_text_blocks.bounding_box` is nullable; parse providers that return no line
@@ -299,6 +323,20 @@ Relevant endpoints:
 - `POST /api/archive/watch-folder/scan`
 
 This is the current archive backup, restore, and external-ingestion control surface.
+
+Snapshot format (`packages/types`):
+
+- `ArchiveSnapshotSchema` is the exported format (version 2). `ImportableArchiveSnapshotSchema`
+  also accepts version 1, which lacks `categories`, `correspondentAliases`, and
+  `documentQaHistory`
+- a new list needs a new version, so that the import can tell "empty" from "not contained"
+- a replace import truncates the archive tables without `CASCADE`. A new table that references
+  `documents` or `correspondents` makes the import fail until `clearArchive` in
+  `archive.service.ts` says what happens to its rows: exported, or kept like `notifications`
+- category ids are random per instance, so the import maps them by slug
+
+What travels and what stays is listed in
+[Backup, Restore, and Portability](../operations/backup-restore-and-portability.md).
 
 ## Health and Observability Surface
 

@@ -5,6 +5,8 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { Alert } from "react-native";
 import type { ReactElement } from "react";
 import { AuthRequestError } from "../auth";
@@ -442,5 +444,34 @@ describe("deleting from the taxonomy", () => {
     expect(screen.queryByText("Delete 1 entry?")).toBeNull();
     expect(screen.getByText(/can be renamed but not deleted/)).toBeTruthy();
     expect(screen.queryByText("Merge into…")).toBeNull();
+  });
+});
+
+describe("archive import", () => {
+  it("shows what the server says the snapshot could not provide", async () => {
+    reset();
+    const warning = "This snapshot uses format version 1.";
+    mockAuth.authFetch = jest.fn(async (path: string) =>
+      path === "/api/archive/import"
+        ? ok({ imported: true, mode: "replace", documentCount: 1, fileCount: 1, warnings: [warning] })
+        : generalRoute(path),
+    );
+    (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: "file:///cache/snapshot.json", name: "snapshot.json" }],
+    });
+    (FileSystem.readAsStringAsync as jest.Mock).mockResolvedValueOnce(
+      JSON.stringify({ version: 1, documents: [{}] }),
+    );
+    const alert = jest.spyOn(Alert, "alert");
+
+    const screen = await mount(<SettingsScreen />);
+    await fireEvent.press(screen.getByText("Import Snapshot"));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    await act(async () => {
+      alert.mock.calls[0][2]!.find((button) => button.style !== "cancel")!.onPress!();
+    });
+
+    await waitFor(() => expect(screen.getByText(warning)).toBeTruthy());
   });
 });
