@@ -125,7 +125,6 @@ type OfflineArchiveContextValue = {
   loadCachedDashboard: () => Promise<DashboardInsights>;
   loadCachedFacets: () => Promise<FacetsResponse>;
   clearCachedDocuments: () => Promise<void>;
-  getCacheSummary: () => Promise<CacheSummary>;
   /** Byte budget for this archive's copy, and the choices offered for it. */
   maxBytes: number;
   setMaxBytes: (bytes: number) => Promise<void>;
@@ -443,14 +442,6 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
     await refreshCacheSummary();
   }, [refreshCacheSummary]);
 
-  const getCacheSummary = useCallback(async () => {
-    const stats = await getCacheStats();
-    return {
-      ...stats,
-      revision: cacheSummary.revision,
-    };
-  }, [cacheSummary.revision]);
-
   const value = useMemo<OfflineArchiveContextValue>(
     () => ({
       isConnected,
@@ -465,7 +456,6 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       loadCachedDashboard: buildCachedDashboard,
       loadCachedFacets: buildCachedFacets,
       clearCachedDocuments,
-      getCacheSummary,
       quarantinedCount: quarantinedRows,
       cacheDisabledReason,
       maxBytes,
@@ -476,7 +466,6 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       cacheSummary,
       clearCachedDocuments,
       ensureCachedFile,
-      getCacheSummary,
       cacheDisabledReason,
       isConnected,
       isReady,

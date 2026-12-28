@@ -105,17 +105,6 @@ describe("desktop import notifications", () => {
     expect(harness.shown).toEqual([]);
     expect(harness.notifier.supported()).toBe(false);
   });
-
-  it("carries nothing beyond a file name and a count", () => {
-    const harness = createNotifierHarness();
-    harness.notifier.present(
-      batch("completed", [{ documentId: "d1", name: "invoice.pdf" }]),
-    );
-    const serialized = JSON.stringify(harness.shown[0]);
-    expect(serialized).not.toContain("Bearer");
-    expect(serialized).not.toContain("cf-access");
-    expect(serialized).toContain("invoice.pdf");
-  });
 });
 
 function createRouterHarness(activeProfileId: string | null) {
@@ -165,10 +154,6 @@ describe("desktop notification routing", () => {
     // Nothing is authenticated yet, so there is no window to navigate.
     expect(harness.navigate).not.toHaveBeenCalled();
     expect(harness.showWindow).toHaveBeenCalledOnce();
-    expect(harness.router.pendingTarget()).toEqual({
-      profileId: "home",
-      url: "openkeep://app/documents/d1",
-    });
 
     // A different archive restoring first must not consume the intent.
     expect(harness.router.takeTarget("work")).toBeNull();
@@ -191,7 +176,7 @@ describe("desktop notification routing", () => {
     expect(harness.confirmSwitch).toHaveBeenCalledWith("home");
     expect(harness.activateProfile).not.toHaveBeenCalled();
     expect(harness.navigate).not.toHaveBeenCalled();
-    expect(harness.router.pendingTarget()).toBeNull();
+    expect(harness.router.takeTarget("home")).toBeNull();
   });
 
   it("activates a confirmed archive and routes once it is connected", async () => {

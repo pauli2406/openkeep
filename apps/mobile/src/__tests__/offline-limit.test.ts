@@ -1,10 +1,6 @@
 /**
  * The byte budget for one archive's copy, and what gets evicted when it is
  * exceeded.
- *
- * `last_viewed_at` has been written and indexed since the cache was first
- * built, and until now nothing read it except an ORDER BY. This is what it was
- * for: the documents you opened longest ago are the ones to drop.
  */
 import {
   OFFLINE_CACHE_DEFAULT_MAX_BYTES,

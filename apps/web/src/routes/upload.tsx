@@ -200,10 +200,8 @@ function ImportPage() {
   // stops the uploads instead of only hiding their rows.
   const generationRef = useRef(0);
 
-  // Read-only status (#91). This used to run a dry-run scan, which walked the
-  // folder and wrote an audit entry on every page load, then reported its own
-  // dry run as the last scan. The dedicated endpoint has no side effects, so
-  // it can simply be polled.
+  // Read-only status (#91): unlike a dry-run scan it has no side effects, so it
+  // can simply be polled.
   const watchQuery = useQuery({
     queryKey: ["archive", "watch-folder", "status"],
     queryFn: async () => {

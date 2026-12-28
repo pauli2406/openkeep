@@ -13,8 +13,6 @@
  */
 import type { OfflineFileSystem } from "./offline-file-cache";
 
-export type OfflineFileMaterializer = ReturnType<typeof createOfflineFileMaterializer>;
-
 export function createOfflineFileMaterializer({
   files,
   scratchDirectory,

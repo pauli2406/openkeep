@@ -123,14 +123,7 @@ export function createDesktopDeadlineRelay({
       timer.unref?.();
     },
 
-    stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
-    },
-
     /** Exposed for tests and for an immediate check after a profile connects. */
     poll,
   };
 }
-
-export type DesktopDeadlineRelay = ReturnType<typeof createDesktopDeadlineRelay>;

@@ -135,7 +135,6 @@ function serializeTableAsMarkdown(table: ParsedDocumentTable): string {
 
   const lines: string[] = [];
 
-  // Add table label
   if (table.title) {
     lines.push(`[Table: ${table.title}]`);
   } else {
@@ -196,7 +195,6 @@ export class DeterministicChunker implements Chunker {
         .filter((chunk) => chunk.text.length > 0);
     }
 
-    // Group tables by page number
     const tablesByPage = new Map<number, ParsedDocumentTable[]>();
     for (const table of parsed.tables) {
       const existing = tablesByPage.get(table.page) ?? [];

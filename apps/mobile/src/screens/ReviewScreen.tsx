@@ -123,10 +123,6 @@ type ActiveField = {
   attention: "missing" | "low" | null;
 };
 
-// ---------------------------------------------------------------------------
-// The full-page reader
-// ---------------------------------------------------------------------------
-
 function Reader({
   document,
   passage,
@@ -238,10 +234,6 @@ function Reader({
       </FullScreenModal>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Pieces of the screen
-// ---------------------------------------------------------------------------
 
 /** The queue as rows, for the sheet. */
 function QueueList({
@@ -423,10 +415,6 @@ function ReviewSkeleton() {
     </View>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Review
-// ---------------------------------------------------------------------------
 
 export function ReviewScreen() {
   const styles = useStyles();
@@ -1195,7 +1183,6 @@ export function ReviewScreen() {
                     </View>
                   </Pressable>
 
-                  {/* The fields to confirm */}
                   <Panel style={styles.card}>
                     <View style={styles.cardHead}>
                       <View style={styles.cardHeadText}>

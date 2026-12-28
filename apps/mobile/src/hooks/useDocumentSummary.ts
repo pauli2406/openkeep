@@ -11,8 +11,6 @@ export type SummaryStreamState = {
   summaryText: string;
   provider: string | null;
   model: string | null;
-  generatedAt: string | null;
-  isCached: boolean;
   errorMessage: string | null;
 };
 
@@ -21,8 +19,6 @@ const INITIAL_STATE: SummaryStreamState = {
   summaryText: "",
   provider: null,
   model: null,
-  generatedAt: null,
-  isCached: false,
   errorMessage: null,
 };
 
@@ -59,8 +55,6 @@ export function useDocumentSummary(
         summaryText: "",
         provider: null,
         model: null,
-        generatedAt: null,
-        isCached: false,
         errorMessage: null,
       });
 
@@ -106,8 +100,6 @@ export function useDocumentSummary(
                     summaryText: parsed.summary ?? "",
                     provider: parsed.provider ?? null,
                     model: parsed.model ?? null,
-                    generatedAt: parsed.generatedAt ?? null,
-                    isCached: true,
                     errorMessage: null,
                   });
                 } else if (currentEvent === "summary-token") {
@@ -122,7 +114,6 @@ export function useDocumentSummary(
                     summaryText: parsed.summary ?? s.summaryText,
                     provider: parsed.provider ?? s.provider,
                     model: parsed.model ?? s.model,
-                    generatedAt: parsed.generatedAt ?? s.generatedAt,
                   }));
                 } else if (currentEvent === "error") {
                   setState((s) => ({
@@ -183,15 +174,5 @@ export function useDocumentSummary(
     [streamFetch, documentId],
   );
 
-  const cancel = useCallback(() => {
-    abortRef.current?.abort();
-    setState((s) => ({ ...s, status: s.status === "idle" ? "idle" : "done" }));
-  }, []);
-
-  const reset = useCallback(() => {
-    abortRef.current?.abort();
-    setState(INITIAL_STATE);
-  }, []);
-
-  return { ...state, generate, cancel, reset };
+  return { ...state, generate };
 }

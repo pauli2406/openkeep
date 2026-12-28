@@ -295,5 +295,3 @@ export function createOfflineApiHandler({
     return readOnlyRefusal();
   };
 }
-
-export type OfflineApiHandler = ReturnType<typeof createOfflineApiHandler>;

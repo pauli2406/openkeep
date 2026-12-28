@@ -76,7 +76,6 @@ export function DocumentQaSection({
   onOpenPage?: (page: number) => void;
 }) {
   const { t } = useI18n();
-  // ─── Q&A state ───
   const [qa, setQa] = useState<QaStreamState>({
     status: "idle",
     answerText: "",
@@ -89,7 +88,6 @@ export function DocumentQaSection({
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const composerRef = useRef<HTMLFormElement>(null);
 
-  // ─── Q&A history ───
   const [qaHistory, setQaHistory] = useState<
     Array<{ question: string; answer: string; citations: QaStreamState["citations"] }>
   >([]);
@@ -123,7 +121,6 @@ export function DocumentQaSection({
     };
   }, [documentId]);
 
-  // ─── Stream Q&A ───
   const streamQa = useCallback(
     async (q: string) => {
       qaAbortRef.current?.abort();

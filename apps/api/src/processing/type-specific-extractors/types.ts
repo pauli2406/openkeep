@@ -6,7 +6,6 @@ export interface DeterministicExtractionHelpers {
   findAmount: (input: MetadataExtractionInput) => string | null;
   findCurrency: (input: MetadataExtractionInput) => string | null;
   findReferenceNumber: (input: MetadataExtractionInput, labels: string[]) => string | null;
-  findValueByLabels: (input: MetadataExtractionInput, labels: string[]) => string | null;
   findCorrespondentCandidate: (input: MetadataExtractionInput) => string | null;
 }
 

@@ -626,8 +626,7 @@ so outcomes keep their meanings: the first success ends the offline session and
 reopens the profile live — there are no offline mutations to replay — a
 rejected credential removes the profile and the session with it, and transient
 failures stay offline quietly. A verification that finishes after the session
-already ended is discarded. Mobile has no working equivalent; its offline mode
-persists until relaunch.
+already ended is discarded.
 
 Offline-session tests cover the offline API's shapes, filters, paging,
 not-cached answers, and read-only refusals; the derived dashboard, facets,

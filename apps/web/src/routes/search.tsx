@@ -6,7 +6,6 @@ import {
   CircleCheckIcon,
   CopyIcon,
   FileSearchIcon,
-  FileTextIcon,
   HistoryIcon,
   LoaderCircleIcon,
   PlusIcon,
@@ -41,9 +40,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
   TraceIcon,
   TraceLine,
   TraceTitle,
@@ -108,7 +104,6 @@ function persistConversations(conversations: Conversation[]) {
   }
 }
 
-/** One source pill per document instead of one per retrieved chunk. */
 function relativeAge(at: number, language: string): string {
   const days = Math.round((Date.now() - at) / 86_400_000);
   if (days < 1) return language === "de" ? "jetzt" : "now";
@@ -164,8 +159,6 @@ function ChatPage() {
             "Stelle Fragen über deine Dokumente — Antworten nennen ihre Quellen.",
           insufficient: "Nicht genug Belege im Archiv für eine sichere Antwort.",
           errorNote: "Antwort fehlgeschlagen.",
-          amount: "Betrag",
-          date: "Datum",
           document: "Dokument",
           page: "S.",
           furtherMatches: (n: number) => `Weitere Treffer (${n})`,
@@ -199,8 +192,6 @@ function ChatPage() {
           emptyBody: "Ask questions across your documents — answers name their sources.",
           insufficient: "Not enough evidence in the archive for a confident answer.",
           errorNote: "The answer failed.",
-          amount: "Amount",
-          date: "Date",
           document: "Document",
           page: "p.",
           furtherMatches: (n: number) => `Further matches (${n})`,

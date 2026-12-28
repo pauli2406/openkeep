@@ -17,7 +17,6 @@ export const RoutingResponseSchema = z.object({
   confidence: z.number().min(0).max(1),
   reasoningHints: z.array(z.string()).nullish(),
 });
-export type RoutingResponse = z.infer<typeof RoutingResponseSchema>;
 
 export const TitleSummaryResponseSchema = z.object({
   title: z.string().nullish(),
@@ -25,7 +24,6 @@ export const TitleSummaryResponseSchema = z.object({
   summary: z.string().nullish(),
   summaryConfidence: z.number().min(0).max(1).nullish(),
 });
-export type TitleSummaryResponse = z.infer<typeof TitleSummaryResponseSchema>;
 
 /**
  * Field values must be scalars. Providers without schema enforcement (Gemini runs
@@ -42,13 +40,11 @@ export const TypedExtractionResponseSchema = z.object({
   // placeholders or every partially populated response falls back to deterministic.
   fieldConfidence: z.record(z.string(), z.number().nullable()).nullish(),
 });
-export type TypedExtractionResponse = z.infer<typeof TypedExtractionResponseSchema>;
 
 export const TaggingResponseSchema = z.object({
   tags: z.array(z.string()),
   confidence: z.number().min(0).max(1).nullish(),
 });
-export type TaggingResponse = z.infer<typeof TaggingResponseSchema>;
 
 const nullableString = { type: ["string", "null"] };
 const nullableNumber = { type: ["number", "null"], minimum: 0, maximum: 1 };

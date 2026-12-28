@@ -1,5 +1,4 @@
 import { documentRowState, isDocumentProcessing } from "../document-processing";
-import { toneForStatus } from "../lib";
 import type { ArchiveDocument } from "../lib";
 
 function documentWith(fields: Partial<ArchiveDocument>): ArchiveDocument {
@@ -50,16 +49,5 @@ describe("documentRowState", () => {
     const queued = documentWith({ status: "pending" });
     expect(isDocumentProcessing(queued)).toBe(true);
     expect(isDocumentProcessing(documentWith({ status: "ready" }))).toBe(false);
-  });
-});
-
-describe("toneForStatus", () => {
-  it("maps each status to the tone the pill uses", () => {
-    expect(toneForStatus("ready")).toBe("ok");
-    expect(toneForStatus("resolved")).toBe("ok");
-    expect(toneForStatus("failed")).toBe("bad");
-    expect(toneForStatus("pending")).toBe("warn");
-    expect(toneForStatus("processing")).toBe("warn");
-    expect(toneForStatus("something else")).toBe("outline");
   });
 });

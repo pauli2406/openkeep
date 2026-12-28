@@ -100,7 +100,6 @@ export function MetaRows({ rows }: { rows: Array<[label: string, value: ReactNod
   );
 }
 
-/** A chevron and a label that show or hide what is under them. */
 export function Disclosure({
   label,
   open,
@@ -159,7 +158,6 @@ export function InlineError({ message }: { message: string }) {
   );
 }
 
-/** Lines of text that have not arrived yet. */
 export function SkeletonLines({
   widths = ["92%", "88%", "60%"],
 }: {

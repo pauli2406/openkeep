@@ -162,9 +162,7 @@ function setParam(
   }
 
   if (Array.isArray(value)) {
-    // Repeated keys, which the API's CSV preprocess also accepts. Until #76
-    // was fixed a lone value had to be sent twice, because a single value
-    // arrived as a string and blew up in Postgres; that is no longer needed.
+    // Repeated keys, which the API's CSV preprocess also accepts.
     for (const item of value) {
       if (item === undefined || item === null || item === "") continue;
       params.append(key, String(item));
@@ -278,22 +276,6 @@ export function formatCurrency(
   } catch {
     return `${amount} ${currency}`;
   }
-}
-
-/**
- * Resolve a `var(--token)` string to a concrete color.
- *
- * Canvas 2D does not perform CSS custom-property substitution, so anything
- * drawn with fillStyle/strokeStyle has to be resolved against the document
- * first. DOM consumers can keep using the `var()` form directly.
- */
-export function resolveColor(value: string): string {
-  const match = /^var\((--[a-zA-Z0-9-]+)\)$/.exec(value.trim());
-  if (!match || typeof document === "undefined") return value;
-  const resolved = getComputedStyle(document.documentElement)
-    .getPropertyValue(match[1])
-    .trim();
-  return resolved || value;
 }
 
 export function colorForValue(value: string): string {

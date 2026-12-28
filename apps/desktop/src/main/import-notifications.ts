@@ -91,5 +91,3 @@ export function createDesktopImportNotifier({
     },
   };
 }
-
-export type DesktopImportNotifier = ReturnType<typeof createDesktopImportNotifier>;

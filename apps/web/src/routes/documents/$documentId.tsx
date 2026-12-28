@@ -270,17 +270,6 @@ interface TextBlock {
   text: string;
 }
 
-interface AuditEvent {
-  id: string;
-  actorUserId: string | null;
-  actorDisplayName?: string | null;
-  actorEmail?: string | null;
-  documentId: string | null;
-  eventType: string;
-  payload: Record<string, unknown>;
-  createdAt: string;
-}
-
 // --- Helpers ---
 
 function formatReviewReason(reason: string): string {

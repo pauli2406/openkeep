@@ -117,13 +117,9 @@ export function useRecentSearches() {
     write([{ query: trimmed, timestamp: Date.now() }, ...filtered].slice(0, MAX_ITEMS));
   }, []);
 
-  const removeSearch = useCallback((query: string) => {
-    write(items.filter((item) => item.query.toLowerCase() !== query.toLowerCase()));
-  }, []);
-
   const clearAll = useCallback(() => {
     write([]);
   }, []);
 
-  return { recentSearches, addSearch, removeSearch, clearAll };
+  return { recentSearches, addSearch, clearAll };
 }

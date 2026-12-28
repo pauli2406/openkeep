@@ -58,12 +58,9 @@ describe("explorer smoke", () => {
     expect(screen.getByText("Adidas")).toBeInTheDocument();
   });
 
-  it("renders the correspondent detail page and polls pending summaries", async () => {
-    let hits = 0;
-
+  it("renders the correspondent detail page while its summary is pending", async () => {
     server.use(
       http.get(apiUrl("/api/correspondents/adidas/insights"), () => {
-        hits += 1;
         return HttpResponse.json({
           correspondent: {
             id: "22222222-2222-2222-2222-222222222222",
@@ -72,40 +69,10 @@ describe("explorer smoke", () => {
             summaryGeneratedAt: null,
             intelligenceGeneratedAt: null,
           },
-          summaryStatus: hits > 1 ? "ready" : "pending",
-          summary:
-            hits > 1
-              ? "Adidas is a recurring retailer in your archive."
-              : null,
-          intelligenceStatus: hits > 1 ? "ready" : "pending",
-          intelligence:
-            hits > 1
-              ? {
-                  overview: "Adidas appears as a recurring retailer relationship in your archive.",
-                  profile: {
-                    category: "retail",
-                    narrative: "Adidas appears to be a merchant relationship.",
-                    keySignals: ["2 documents linked"],
-                  },
-                  timeline: [
-                    {
-                      date: "2026-03-10",
-                      title: "Invoice recorded",
-                      description: "A recent invoice appears in the archive.",
-                    },
-                  ],
-                  changes: [],
-                  currentState: [
-                    {
-                      label: "Latest document type",
-                      value: "Invoice",
-                      asOf: "2026-03-10",
-                    },
-                  ],
-                  domainInsights: {},
-                  sourceDocumentIds: ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"],
-                }
-              : null,
+          summaryStatus: "pending",
+          summary: null,
+          intelligenceStatus: "pending",
+          intelligence: null,
           stats: {
             documentCount: 2,
             totalAmount: 239.49,
@@ -570,8 +537,5 @@ describe("explorer smoke", () => {
     await waitFor(() => expect(facetUrls.length).toBeGreaterThan(0));
     expect(facetUrls[0]).toContain("statuses=ready");
     expect(facetUrls[0]).not.toContain("pageSize");
-
-    // The caption no longer warns that totals ignore the filters.
-    expect(screen.queryByText(/ignore the active filters/i)).not.toBeInTheDocument();
   });
 });

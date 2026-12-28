@@ -1,24 +1,17 @@
 import {
   AnswerQueryRequestSchema,
-  AnswerQueryResponseSchema,
   SearchDocumentsFiltersSchema,
   BatchReprocessDocumentsRequestSchema,
   BatchReprocessDocumentsResponseSchema,
   DocumentAskRequestSchema,
-  DocumentSchema,
   DocumentStatusSchema,
-  DocumentHistoryResponseSchema,
-  DocumentTextResponseSchema,
   ListReviewDocumentsRequestSchema,
   ReindexEmbeddingsRequestSchema,
   ReprocessDocumentRequestSchema,
   RequeueDocumentProcessingRequestSchema,
-  RequeueDocumentProcessingResponseSchema,
   ResolveReviewRequestSchema,
   SaveDocumentQaEntryRequestSchema,
   ReviewReasonSchema,
-  SearchDocumentsResponseSchema,
-  SemanticSearchResponseSchema,
   SemanticSearchRequestSchema,
   SearchDocumentsRequestSchema,
   UpdateDocumentSchema,
@@ -102,17 +95,10 @@ export class BulkTagDocumentsDto extends createZodDto(BulkTagDocumentsRequestSch
 export class BulkSetDocumentTypeDto extends createZodDto(BulkSetDocumentTypeRequestSchema) {}
 export class SearchDocumentsQueryDto extends createZodDto(SearchDocumentsQuerySchema) {}
 export class ReviewDocumentsQueryDto extends createZodDto(ReviewDocumentsQuerySchema) {}
-export class SearchDocumentsResponseDto extends createZodDto(SearchDocumentsResponseSchema) {}
-export class DocumentResponseDto extends createZodDto(DocumentSchema) {}
-export class DocumentTextResponseDto extends createZodDto(DocumentTextResponseSchema) {}
-export class DocumentHistoryResponseDto extends createZodDto(DocumentHistoryResponseSchema) {}
 export class ResolveReviewDto extends createZodDto(ResolveReviewRequestSchema) {}
 export class SaveDocumentQaEntryDto extends createZodDto(SaveDocumentQaEntryRequestSchema) {}
 export class RequeueDocumentProcessingDto extends createZodDto(
   RequeueDocumentProcessingRequestSchema,
-) {}
-export class RequeueDocumentProcessingResponseDto extends createZodDto(
-  RequeueDocumentProcessingResponseSchema,
 ) {}
 export class ReprocessDocumentDto extends createZodDto(ReprocessDocumentRequestSchema) {}
 export class BatchReprocessDocumentsDto extends createZodDto(
@@ -122,8 +108,6 @@ export class BatchReprocessDocumentsResponseDto extends createZodDto(
   BatchReprocessDocumentsResponseSchema,
 ) {}
 export class AnswerQueryDto extends createZodDto(AnswerQueryRequestSchema) {}
-export class AnswerQueryResponseDto extends createZodDto(AnswerQueryResponseSchema) {}
 export class SemanticSearchDto extends createZodDto(SemanticSearchRequestSchema) {}
-export class SemanticSearchResponseDto extends createZodDto(SemanticSearchResponseSchema) {}
 export class ReindexEmbeddingsDto extends createZodDto(ReindexEmbeddingsRequestSchema) {}
 export class DocumentAskDto extends createZodDto(DocumentAskRequestSchema) {}

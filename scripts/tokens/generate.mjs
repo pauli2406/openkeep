@@ -24,7 +24,6 @@ const KEYS = {
   raised: "secondary",
   sunken: "stage",
   border: "border",
-  borderSoft: "border",
   borderStrong: "input",
   ink: "foreground",
   muted: "muted-foreground",
@@ -57,7 +56,6 @@ const KEYS = {
   sidebarActiveInk: "sidebar-primary-foreground",
   sidebarHover: "sidebar-accent",
   sidebarHoverInk: "sidebar-accent-foreground",
-  sidebarBorder: "sidebar-border",
 };
 
 const GRADIENTS = {

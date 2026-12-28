@@ -42,21 +42,7 @@ type CachedDocumentRow = {
   fileUri: string | null;
   cachedAt: string;
   lastViewedAt: string;
-  createdAt: string;
-  updatedAt: string;
-  status: string;
-  reviewStatus: string;
-  correspondentId: string | null;
-  correspondentName: string | null;
-  correspondentSlug: string | null;
-  documentTypeId: string | null;
-  documentTypeName: string | null;
-  documentTypeSlug: string | null;
-  searchText: string;
   fileStorageBytes: number;
-  issueDate: string | null;
-  dueDate: string | null;
-  expiryDate: string | null;
 };
 
 export type CachedSortField = "createdAt" | "issueDate" | "dueDate" | "title";
@@ -129,8 +115,7 @@ const PRE_VERSIONING_SHAPE = 1;
 /**
  * Ordered forward steps, one per version. Each `apply` upgrades a database at
  * `to - 1` to `to`, and may add columns and backfill them from `document_json`,
- * which holds the whole document. The chain is empty while the current version
- * is also the oldest; #208 adds the first real step.
+ * which holds the whole document.
  */
 export type OfflineCacheMigration = {
   to: number;
@@ -223,21 +208,7 @@ const SELECT_ROW_COLUMNS = `
       file_uri as fileUri,
       cached_at as cachedAt,
       last_viewed_at as lastViewedAt,
-      created_at as createdAt,
-      updated_at as updatedAt,
-      status,
-      review_status as reviewStatus,
-      correspondent_id as correspondentId,
-      correspondent_name as correspondentName,
-      correspondent_slug as correspondentSlug,
-      document_type_id as documentTypeId,
-      document_type_name as documentTypeName,
-      document_type_slug as documentTypeSlug,
-      search_text as searchText,
-      file_storage_bytes as fileStorageBytes,
-      issue_date as issueDate,
-      due_date as dueDate,
-      expiry_date as expiryDate`;
+      file_storage_bytes as fileStorageBytes`;
 
 function buildSearchText(document: ArchiveDocument, text: DocumentTextResponse) {
   return [
@@ -382,8 +353,7 @@ export async function migrateOfflineCache(
   {
     migrations = OFFLINE_CACHE_MIGRATIONS,
     // Always the current version in the app. Tests set it so the chain's
-    // behaviour — order, and which steps are skipped — can be exercised while
-    // the shipped chain is still empty.
+    // behaviour — order, and which steps are skipped — can be exercised.
     targetVersion = OFFLINE_CACHE_SCHEMA_VERSION,
   }: { migrations?: OfflineCacheMigration[]; targetVersion?: number } = {},
 ) {
@@ -782,20 +752,6 @@ export function createOfflineMetadataStore({
     return rows.map((row) => row.bytes);
   }
 
-  async function hasFileChunks(documentId: string) {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ count: number }>(
-      "SELECT COUNT(*) as count FROM cached_file_chunks WHERE document_id = ?",
-      documentId,
-    );
-    return (row?.count ?? 0) > 0;
-  }
-
-  async function deleteFileChunks(documentId: string) {
-    const db = await getDb();
-    await db.runAsync("DELETE FROM cached_file_chunks WHERE document_id = ?", documentId);
-  }
-
   const MAX_BYTES_KEY = "maxBytes";
 
   /**
@@ -832,8 +788,8 @@ export function createOfflineMetadataStore({
    * reports the files the caller has to delete. `last_viewed_at` is the signal
    * the schema has always recorded and never used; this is what it is for.
    *
-   * Only file bytes count against the limit — row JSON is small, and a limit
-   * that evicted metadata would lose the ability to list what was cached.
+   * Only file bytes count against the limit — row JSON is small — but evicting a
+   * document drops its row too.
    */
   async function enforceLimit() {
     const db = await getDb();
@@ -1027,8 +983,6 @@ export function createOfflineMetadataStore({
     correctFileAccounting,
     writeFileChunks,
     readFileChunks,
-    hasFileChunks,
-    deleteFileChunks,
     getLimit,
     setLimit,
     enforceLimit,
@@ -1076,10 +1030,6 @@ let currentScope: string | null = null;
 
 export function setOfflineCacheScope(scope: string | null) {
   currentScope = scope;
-}
-
-export function offlineCacheScopeInUse() {
-  return currentScope;
 }
 
 /** Forgets the in-memory handles; the databases themselves are untouched. */
@@ -1195,14 +1145,6 @@ export function searchCachedDocuments(options?: LoadDocumentsOptions) {
   return safely((scoped) => scoped.searchCachedDocuments(options), EMPTY_PAGE);
 }
 
-export function queryCachedDocuments(options?: LoadDocumentsOptions) {
-  return safely((scoped) => scoped.queryCachedDocuments(options), []);
-}
-
-export function listCachedDocuments() {
-  return safely((scoped) => scoped.listCachedDocuments(), []);
-}
-
 export function getCacheStats() {
   return safely((scoped) => scoped.getCacheStats(), EMPTY_STATS);
 }
@@ -1225,14 +1167,6 @@ export function writeCachedFileBytes(documentId: string, bytes: Uint8Array) {
 
 export function readCachedFileBytes(documentId: string) {
   return safely((scoped) => scoped.readFileChunks(documentId), []);
-}
-
-export function hasCachedFileBytes(documentId: string) {
-  return safely((scoped) => scoped.hasFileChunks(documentId), false);
-}
-
-export function deleteCachedFileBytes(documentId: string) {
-  return safely((scoped) => scoped.deleteFileChunks(documentId), undefined);
 }
 
 export function getCacheLimit() {

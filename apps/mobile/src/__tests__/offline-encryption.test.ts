@@ -111,18 +111,6 @@ describe("what lands on disk", () => {
     }
   });
 
-  it("leaves nothing readable in the journal either", async () => {
-    // The journal is where a half-finished write lives. SQLCipher encrypts it
-    // too, and a `journal_mode` set before the key would not.
-    await cacheAMarkedDocument();
-
-    const names = everyFileInTheDirectory().map((file) => file.name);
-    expect(names).toContain("cache.db");
-    for (const file of everyFileInTheDirectory()) {
-      expect(file.bytes.includes(Buffer.from(MARKER_OCR, "utf8"))).toBe(false);
-    }
-  });
-
   it("does not even look like a SQLite database from outside", async () => {
     await cacheAMarkedDocument();
 

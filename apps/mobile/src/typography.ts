@@ -14,12 +14,9 @@ export const fonts = {
     regular: "Geist-Regular",
     medium: "Geist-Medium",
     semibold: "Geist-SemiBold",
-    bold: "Geist-Bold",
   },
   mono: {
     regular: "GeistMono-Regular",
-    medium: "GeistMono-Medium",
-    semibold: "GeistMono-SemiBold",
   },
 } as const;
 
@@ -28,10 +25,7 @@ export const fontAssets = {
   [fonts.sans.regular]: require("../assets/fonts/Geist-Regular.ttf"),
   [fonts.sans.medium]: require("../assets/fonts/Geist-Medium.ttf"),
   [fonts.sans.semibold]: require("../assets/fonts/Geist-SemiBold.ttf"),
-  [fonts.sans.bold]: require("../assets/fonts/Geist-Bold.ttf"),
   [fonts.mono.regular]: require("../assets/fonts/GeistMono-Regular.ttf"),
-  [fonts.mono.medium]: require("../assets/fonts/GeistMono-Medium.ttf"),
-  [fonts.mono.semibold]: require("../assets/fonts/GeistMono-SemiBold.ttf"),
 };
 
 /** Numbers line up in a column. Spread onto any mono style that shows digits. */

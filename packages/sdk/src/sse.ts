@@ -1,8 +1,4 @@
-/**
- * Minimal SSE line parser shared by all client streams (web/mobile × answer/QA).
- * Previously each stream hand-rolled the same buffer handling — including the
- * "carry currentEvent across network chunks" fix — in four separate copies.
- */
+/** Minimal SSE line parser; event state survives network chunk boundaries. */
 export interface SseParser {
   /** Feed a decoded network chunk; fires onEvent for each complete data line. */
   push(chunk: string): void;

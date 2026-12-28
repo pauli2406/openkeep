@@ -15,7 +15,7 @@ import { useOfflineArchive } from "../../offline-archive";
 import { createThemedStyles, radii, useColors } from "../../theme";
 import { fonts, tabular, text } from "../../typography";
 
-/** The app's one definition of "the server cannot be reached right now". */
+/** True while the server cannot be reached. */
 export function useIsOffline() {
   const offline = useOfflineArchive();
   const auth = useAuth();

@@ -13,7 +13,6 @@ import { eq } from "drizzle-orm";
 import { AppConfigService } from "../common/config/app-config.service";
 import { DatabaseService } from "../common/db/database.service";
 import { DocumentsService } from "../documents/documents.service";
-import { ProcessingService } from "../processing/processing.service";
 import { CorrespondentIntelligenceService } from "./correspondent-intelligence.service";
 
 type SummaryProvider =
@@ -28,7 +27,6 @@ export class ExplorerService {
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
     @Inject(forwardRef(() => DocumentsService))
     private readonly documentsService: DocumentsService,
-    @Inject(ProcessingService) private readonly processingService: ProcessingService,
     @Inject(AppConfigService) private readonly configService: AppConfigService,
     @Inject(forwardRef(() => CorrespondentIntelligenceService))
     private readonly correspondentIntelligenceService: CorrespondentIntelligenceService,
@@ -344,7 +342,6 @@ export class ExplorerService {
     const summaryState = await this.resolveSummaryState(
       {
         id: correspondent.id,
-        slug: correspondent.slug,
         summary: correspondent.summary ?? null,
         summaryGeneratedAt: correspondent.summaryGeneratedAt ?? null,
       },
@@ -542,7 +539,6 @@ export class ExplorerService {
   private async resolveSummaryState(
     correspondent: {
       id: string;
-      slug: string;
       summary: string | null;
       summaryGeneratedAt: Date | null;
     },
@@ -726,45 +722,6 @@ function buildTaskLabel(documentTypeName: string | null, isOverdue: boolean): st
 
 function toNullableNumber(value: string | null): number | null {
   return value === null ? null : Number(value);
-}
-
-function parseHalfVec(value: string): number[] {
-  return value
-    .slice(1, -1)
-    .split(",")
-    .map((item) => Number(item.trim()))
-    .filter((item) => Number.isFinite(item));
-}
-
-function averageVectors(vectors: number[][]): number[] {
-  const dimensions = vectors[0]?.length ?? 0;
-  const totals = new Array<number>(dimensions).fill(0);
-  for (const vector of vectors) {
-    for (let index = 0; index < dimensions; index += 1) {
-      totals[index] += vector[index] ?? 0;
-    }
-  }
-  return totals.map((value) => value / Math.max(vectors.length, 1));
-}
-
-function normalizeCoordinates(coordinates: number[][]): number[][] {
-  if (coordinates.length === 0) {
-    return [];
-  }
-
-  const xs = coordinates.map((point) => point[0] ?? 0);
-  const ys = coordinates.map((point) => point[1] ?? 0);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const rangeX = maxX - minX;
-  const rangeY = maxY - minY;
-
-  return coordinates.map(([x, y]) => [
-    rangeX === 0 ? 0.5 : (x - minX) / rangeX,
-    rangeY === 0 ? 0.5 : (y - minY) / rangeY,
-  ]);
 }
 
 function topMapKeys(map: Map<string, number>, limit: number): string[] {

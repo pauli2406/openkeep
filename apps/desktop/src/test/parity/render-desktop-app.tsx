@@ -40,39 +40,12 @@ function createBridge(
 ): DesktopBridge {
   return createDesktopBridgeStub({
     ...overrides,
-    session: {
-      restore: async () => connected,
-      connect: async () => connected,
-      retry: async () => connected,
-      ...overrides.session,
-    },
     profiles: {
       list: async () => ({
         profiles: [connected.profile],
         activeProfileId: connected.profile.id,
       }),
-      activate: async () => connected,
-      rename: async () => ({
-        profiles: [connected.profile],
-        activeProfileId: connected.profile.id,
-      }),
       ...overrides.profiles,
-    },
-    imports: {
-      assign: async (input) => ({
-        id: input.batchId,
-        source: "open-with",
-        profileId: input.profileId,
-        files: [],
-        rejected: [],
-      }),
-      ...overrides.imports,
-    },
-    watchFolders: {
-      list: async () => ({ profileId: connected.profile.id, folders: [] }),
-      setPaused: async () => ({ profileId: connected.profile.id, folders: [] }),
-      remove: async () => ({ profileId: connected.profile.id, folders: [] }),
-      ...overrides.watchFolders,
     },
   });
 }
@@ -143,7 +116,6 @@ export function renderDesktopArchive({
 
   return {
     bridge,
-    profile,
     user: userEvent.setup(),
     ...render(<DesktopArchiveHost initialState={state} />),
   };

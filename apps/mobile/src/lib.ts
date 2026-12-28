@@ -394,20 +394,6 @@ export type HealthProvidersResponse = {
   embeddingProviders: Array<{ id: string; available: boolean; model: string | null }>;
 };
 
-export type SemanticSearchResponse = {
-  items: Array<{
-    document: ArchiveDocument;
-    score: number;
-    matchedChunks: Array<{
-      chunkIndex: number;
-      text: string;
-      pageFrom: number | null;
-      pageTo: number | null;
-    }>;
-  }>;
-  total: number;
-};
-
 export type AnswerCitation = {
   documentId: string;
   documentTitle: string;
@@ -821,42 +807,12 @@ export function titleForDocument(document: ArchiveDocument) {
   return document.title?.trim() || document.referenceNumber?.trim() || "Untitled document";
 }
 
-export function toneForStatus(status: string): "soft" | "warn" | "bad" | "ok" | "outline" {
-  if (status === "ready" || status === "resolved") {
-    return "ok";
-  }
-  if (status === "failed") {
-    return "bad";
-  }
-  if (status === "pending" || status === "processing") {
-    return "warn";
-  }
-  return "outline";
-}
-
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function formatMonthLabel(month: string) {
   const parts = month.split("-");
   const monthIndex = Number.parseInt(parts[1] ?? "0", 10) - 1;
   return MONTH_LABELS[monthIndex] ?? month;
-}
-
-export function formatMonthYear(month: string) {
-  const parts = month.split("-");
-  return parts[0] ?? month;
-}
-
-export function formatTaskDateLabel(value: string) {
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }).format(new Date(value));
-  } catch {
-    return value;
-  }
 }
 
 export async function createPdfFromImages(imageUris: string[]) {
@@ -950,9 +906,7 @@ export async function saveDownloadToFile(response: Response, filename: string) {
  * the wrong document. The legacy [Document: "Title", Page: N] format stays
  * supported for one release (exact/substring title matches only).
  *
- * Kept as a local copy: the mobile app deliberately has no workspace package
- * dependencies (see mobile-offline-sync docs), so it cannot import the shared
- * SDK helper.
+ * A hand-kept copy of the SDK's `linkifyAnswerCitations`: change both together.
  */
 export function linkifyCitations(
   text: string,

@@ -41,14 +41,8 @@ export function useAuth() {
     isLoading: false,
     isOfflineSession: offline(),
     hasRestorableSession: true,
-    setApiUrl: async () => {},
-    probeServer: async () => {},
     connect: async () => {},
-    // `?twoFactorLogin=1` answers the sign-in with the second step.
-    login: async () =>
-      typeof window !== "undefined" && window.location.search.includes("twoFactorLogin=1")
-        ? { requiresTwoFactor: true as const, twoFactorToken: "two-factor-token" }
-        : { requiresTwoFactor: false as const },
+    login: async () => ({ requiresTwoFactor: false as const }),
     completeTwoFactorLogin: async () => {},
     setupOwner: async () => {},
     finishSetup: () => {},
@@ -56,10 +50,9 @@ export function useAuth() {
     refreshUser: async () => {},
     updatePreferences: async () => {},
     logout: async () => {},
-    revalidateSession: async () => "online" as const,
     retryOfflineSession: async () => true,
     openOfflineCopy: async () => true,
     authFetch: (path: string, init?: RequestInit) => visualAuthFetch(path, init),
-    streamFetch: (path: string, init?: RequestInit) => visualStreamFetch(path, init),
+    streamFetch: (path: string) => visualStreamFetch(path),
   };
 }

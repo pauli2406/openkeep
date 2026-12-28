@@ -39,7 +39,6 @@ import {
 export const OFFLINE_CACHE_VERSION = 2 as const;
 const OLDEST_MIGRATABLE_VERSION = 1;
 
-
 export type OfflineCachedKind = "original" | "searchable";
 
 /** The queryable columns; everything else stays inside the sealed record. */
@@ -334,11 +333,6 @@ export function createOfflineCacheStore({
     }
   }
 
-  /**
-   * Opens the per-profile store. Throws `SecureStorageUnavailableError` when
-   * the operating-system store cannot protect the data key — the caller
-   * leaves the cache disabled rather than writing plaintext.
-   */
   async function removeDirectoryContents(directory: string) {
     let names: string[] = [];
     try {
@@ -377,8 +371,7 @@ export function createOfflineCacheStore({
 
   /**
    * Enforces the disk cap by evicting least-recently-viewed documents —
-   * record, file, and row together — until the cache fits. `last_viewed_at`
-   * is the signal mobile indexes but never uses; here it earns its keep.
+   * record, file, and row together — until the cache fits.
    */
   async function enforceLimit() {
     if (totalFileBytes() <= maxBytes) return;
@@ -394,6 +387,11 @@ export function createOfflineCacheStore({
     await persistIndex().catch(() => undefined);
   }
 
+  /**
+   * Opens the per-profile store. Throws `SecureStorageUnavailableError` when
+   * the operating-system store cannot protect the data key — the caller
+   * leaves the cache disabled rather than writing plaintext.
+   */
   async function openStore() {
       await fileSystem.mkdir(recordsDir);
       await fileSystem.mkdir(filesDir);
@@ -696,8 +694,8 @@ export function createOfflineCacheStore({
 
     /**
      * Deletes everything this archive's copy holds — records, files, index,
-     * cached identity, and the wrapped data key (a fresh key is minted on the
-     * next write). Local only by construction: nothing here can reach an
+     * cached identity, and the wrapped data key, which is replaced by a fresh
+     * one. Local only by construction: nothing here can reach an
      * archive. Other profiles' caches are untouched because each store owns
      * exactly one profile directory.
      */

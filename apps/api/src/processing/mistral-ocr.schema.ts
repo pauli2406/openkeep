@@ -105,7 +105,5 @@ export const MistralOcrResponseSchema = z
   })
   .passthrough();
 
-export type MistralOcrResponse = z.infer<typeof MistralOcrResponseSchema>;
 export type MistralOcrPage = z.infer<typeof MistralOcrPageSchema>;
 export type MistralOcrBlock = z.infer<typeof MistralOcrBlockSchema>;
-export type MistralOcrTable = z.infer<typeof MistralOcrTableSchema>;

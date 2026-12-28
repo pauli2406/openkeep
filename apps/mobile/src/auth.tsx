@@ -73,8 +73,6 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   isOfflineSession: boolean;
-  setApiUrl: (value: string) => Promise<void>;
-  probeServer: (value: string) => Promise<void>;
   connect: (args: {
     apiUrl: string;
     apiToken: string;
@@ -101,14 +99,10 @@ type AuthContextValue = {
   refreshUser: () => Promise<void>;
   updatePreferences: (preferences: UserLanguagePreferences) => Promise<void>;
   logout: () => Promise<void>;
-  /** Asks the archive whether this session still works. */
-  revalidateSession: () => Promise<SessionProbe>;
   /** Explicit retry from an offline session; true when it is live again. */
   retryOfflineSession: () => Promise<boolean>;
   /**
-   * Enter the offline session on purpose. Until #118 this only happened at boot
-   * when the server was unreachable, so the Connect screen had no way to offer
-   * the local copy as a choice.
+   * Enter the offline session on purpose, from the Connect screen.
    */
   openOfflineCopy: () => Promise<boolean>;
   /**
@@ -554,9 +548,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   /**
    * Asks the archive whether this session still works, and tells the answers
-   * apart: reachable, credentials refused, or simply not reachable. Returning a
-   * bare boolean is what made the offline session a dead end — a refused token
-   * and a dropped connection are the same word, so neither could be acted on.
+   * apart: reachable, credentials refused, or simply not reachable.
    */
   const revalidateSession = useCallback(async (): Promise<SessionProbe> => {
     if (
@@ -1035,8 +1027,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isOfflineSession: sessionMode === "offline",
       openOfflineCopy,
       hasRestorableSession: hasStoredUser,
-      setApiUrl,
-      probeServer,
       connect,
       login,
       completeTwoFactorLogin,
@@ -1047,7 +1037,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePreferences,
       logout,
       retryOfflineSession,
-      revalidateSession,
       authFetch,
       streamFetch,
     }),
@@ -1064,11 +1053,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       setupOwner,
       setupWizardActive,
-      probeServer,
       retryOfflineSession,
-      revalidateSession,
       sessionMode,
-      setApiUrl,
       streamFetch,
       updatePreferences,
       user,

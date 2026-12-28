@@ -1,12 +1,3 @@
-/**
- * The offline store's first tests. Until now nothing exercised this code: the
- * unit suite mocked the module wholesale and the visual suite stubbed SQLite
- * out, so every query, filter, and derived surface was unverified.
- *
- * These characterise what the store does **today**, including where today's
- * behaviour is wrong. Those cases are marked with the story that fixes them, so
- * the fix flips an assertion here instead of arriving untested.
- */
 import type { DocumentHistoryResponse } from "../lib";
 import { createOfflineMetadataStore } from "../offline-metadata-store";
 import {
@@ -433,11 +424,6 @@ describe("filtering, sorting, and paging by date", () => {
     expect(second.items.map((d) => d.title)).toEqual(["März"]);
     expect(second.total).toBe(3);
     expect(second.page).toBe(2);
-  });
-
-  it("keeps most-recently-opened order when no sort is asked for", async () => {
-    const store = await seeded();
-    expect((await store.searchCachedDocuments()).items).toHaveLength(3);
   });
 
   it("caps an unreasonable page size instead of reading the whole cache", async () => {

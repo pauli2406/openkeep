@@ -21,10 +21,6 @@ import { fonts, text } from "../typography";
 import { IconTile, Skeleton } from "./layout";
 import { Button, EmptyState } from "./ui";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 type ViewerProps = {
   /** Authenticated fetch function from auth context. */
   authFetch: (path: string, init?: RequestInit) => Promise<Response>;
@@ -65,10 +61,6 @@ type FileState =
   | { status: "loading" }
   | { status: "ready"; uri: string }
   | { status: "error"; message: string };
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const SUPPORTED_IMAGE_TYPES = [
   "image/jpeg",
@@ -134,10 +126,6 @@ export function openInNativeViewer(uri: string, displayName: string) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// PDF Loading Progress Indicator
-// ---------------------------------------------------------------------------
-
 function PdfProgressBar({ progress }: { progress: number }) {
   const progressStyles = useProgressStyles();
   const pct = Math.max(0, Math.min(1, progress));
@@ -177,10 +165,6 @@ const useProgressStyles = createThemedStyles((c) => ({
   },
 }));
 
-// ---------------------------------------------------------------------------
-// Page Navigation Bar
-// ---------------------------------------------------------------------------
-
 function PageNavigator({
   currentPage,
   totalPages,
@@ -205,7 +189,6 @@ function PageNavigator({
 
   return (
     <View style={navStyles.container}>
-      {/* Prev */}
       <Pressable
         onPress={onPrev}
         disabled={isFirst}
@@ -223,14 +206,12 @@ function PageNavigator({
         />
       </Pressable>
 
-      {/* Page indicator */}
       <View style={navStyles.pageInfo}>
         <Text style={navStyles.pageText}>
           {`${pageLabel} ${currentPage} ${ofLabel} ${totalPages}`}
         </Text>
       </View>
 
-      {/* Next */}
       <Pressable
         onPress={onNext}
         disabled={isLast}
@@ -248,7 +229,6 @@ function PageNavigator({
         />
       </Pressable>
 
-      {/* Fullscreen button */}
       <Pressable
         onPress={onOpenFullscreen}
         style={({ pressed }) => [
@@ -307,10 +287,6 @@ const useNavStyles = createThemedStyles((c) => ({
   },
 }));
 
-// ---------------------------------------------------------------------------
-// Main Component
-// ---------------------------------------------------------------------------
-
 export function DocumentViewer({
   authFetch,
   documentId,
@@ -342,7 +318,6 @@ export function DocumentViewer({
   const pdfRef = useRef<PdfRef>(null);
   const [currentPage, setCurrentPage] = useState(page ?? 1);
   const [totalPages, setTotalPages] = useState(0);
-  const [loadProgress, setLoadProgress] = useState(0);
   const [openingNativeViewer, setOpeningNativeViewer] = useState(false);
   const [box, setBox] = useState<{ width: number; height: number } | null>(null);
 
@@ -364,7 +339,6 @@ export function DocumentViewer({
     lastLoadedUriRef.current = null;
     setCurrentPage(page ?? 1);
     setTotalPages(0);
-    setLoadProgress(0);
   }, [documentId, mimeType]);
 
   // The offline copy arrives after the first render. Anything shown until then,
@@ -677,10 +651,8 @@ export function DocumentViewer({
               maxScale={5}
               spacing={10}
               page={pdfStartPage.current}
-              onLoadProgress={(percent) => setLoadProgress(percent)}
               onLoadComplete={(numberOfPages) => {
                 setTotalPages(numberOfPages);
-                setLoadProgress(1);
                 onTotalPagesChange?.(numberOfPages);
               }}
               onPageChanged={(shownPage, numberOfPages) => {
@@ -818,10 +790,8 @@ export function DocumentViewer({
             minScale={1.0}
             maxScale={5.0}
             spacing={10}
-            onLoadProgress={(percent) => setLoadProgress(percent)}
             onLoadComplete={(numberOfPages) => {
               setTotalPages(numberOfPages);
-              setLoadProgress(1);
               onTotalPagesChange?.(numberOfPages);
             }}
             onPageChanged={(shownPage, numberOfPages) => {
@@ -842,7 +812,6 @@ export function DocumentViewer({
           />
         </View>
 
-        {/* Page navigation bar */}
         {totalPages > 0 && (
           <PageNavigator
             currentPage={currentPage}
@@ -911,10 +880,6 @@ export function DocumentViewer({
 
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
 
 const useStyles = createThemedStyles((c) => ({
   paperSheet: {

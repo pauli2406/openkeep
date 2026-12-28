@@ -556,5 +556,3 @@ export const documentQaHistory = pgTable(
     ),
   }),
 );
-
-export type ProcessingJobStatus = (typeof processingJobStatuses)[number];

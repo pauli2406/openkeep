@@ -86,9 +86,6 @@ export function createDesktopUpdateService({
   startupDelayMs?: number;
 }) {
   let state: DesktopUpdateState = { status: "idle" };
-  // Only Squirrel.Mac remains an in-place updater. Windows ships an MSI, which
-  // has no Squirrel feed, so it takes the same manual path as Linux: compare
-  // against the latest GitHub release and link to it.
   const nativeUpdates = isPackaged && platform === "darwin";
 
   function setState(next: DesktopUpdateState) {

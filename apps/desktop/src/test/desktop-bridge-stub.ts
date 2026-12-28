@@ -13,10 +13,8 @@ const DISCONNECTED: DesktopSessionState = {
 /**
  * One preload-bridge double for every renderer test.
  *
- * The bridge is a frozen contract, so a test that spells out all seven groups
- * has to be edited whenever any group gains an operation — which is how six
- * copies of the same object ended up in this suite. Tests override only the
- * operations they assert on and inherit inert defaults for the rest.
+ * Tests override only the operations they assert on and inherit inert defaults
+ * for the rest, so a new operation in the bridge contract needs no edits there.
  */
 export function createDesktopBridgeStub(
   overrides: DesktopBridgeOverrides = {},

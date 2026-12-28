@@ -19,7 +19,6 @@ export type SupportedDocumentType =
 
 export interface DocumentTypeDefinition {
   canonicalName: string;
-  aliases: string[];
   summary: string;
   requiredFields: ReviewEvidenceField[];
   relevantFields: string[];
@@ -27,14 +26,11 @@ export interface DocumentTypeDefinition {
   dueDateLabels?: string[];
   expiryDateLabels?: string[];
   referenceNumberLabels?: string[];
-  holderNameLabels?: string[];
-  issuingAuthorityLabels?: string[];
 }
 
 export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTypeDefinition> = {
   invoice: {
     canonicalName: "Invoice",
-    aliases: ["invoice", "rechnung", "bill"],
     summary: "Supplier invoice with payment details.",
     requiredFields: [
       "correspondent",
@@ -51,7 +47,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   receipt: {
     canonicalName: "Receipt",
-    aliases: ["receipt", "quittung", "kassenbon", "bon"],
     summary: "Point-of-sale receipt or proof of purchase.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency"],
     relevantFields: ["correspondentName", "issueDate", "amount", "currency", "referenceNumber"],
@@ -60,7 +55,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   contract: {
     canonicalName: "Contract",
-    aliases: ["contract", "vertrag", "agreement"],
     summary: "Agreement with parties, date, and reference identifiers.",
     requiredFields: ["correspondent", "issueDate", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "referenceNumber", "expiryDate"],
@@ -70,7 +64,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   giftcard: {
     canonicalName: "Giftcard",
-    aliases: ["giftcard", "gift card", "voucher", "gutschein", "geschenkkarte"],
     summary: "Gift card or voucher with stored value or balance.",
     requiredFields: ["correspondent", "amount", "currency"],
     relevantFields: ["correspondentName", "issueDate", "expiryDate", "amount", "currency", "referenceNumber"],
@@ -80,7 +73,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   legal_document: {
     canonicalName: "Legal",
-    aliases: ["legal", "court", "lawyer", "anwalt", "gericht", "aktenzeichen"],
     summary: "Legal correspondence, filing, or court-related notice.",
     requiredFields: ["correspondent", "issueDate", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "dueDate", "referenceNumber", "amount", "currency"],
@@ -90,7 +82,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   tax_document: {
     canonicalName: "Tax Document",
-    aliases: ["tax", "steuer", "steuerbescheid", "tax document"],
     summary: "Tax office document, notice, or declaration.",
     requiredFields: ["correspondent", "issueDate", "dueDate", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "dueDate", "referenceNumber", "amount", "currency"],
@@ -100,7 +91,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   tax_statement: {
     canonicalName: "Tax Statement",
-    aliases: ["tax statement", "steuerbescheinigung", "jahressteuerbescheinigung", "withholding tax"],
     summary: "Financial tax certificate or annual tax statement.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "amount", "currency", "referenceNumber"],
@@ -109,7 +99,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   utility_bill: {
     canonicalName: "Utility Bill",
-    aliases: ["utility", "strom", "wasser", "gas", "abrechnung"],
     summary: "Utility provider statement with usage and billing information.",
     requiredFields: [
       "correspondent",
@@ -126,7 +115,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   bank_statement: {
     canonicalName: "Statement",
-    aliases: ["statement", "kontoauszug", "bank statement", "account statement"],
     summary: "Bank or card account statement.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "amount", "currency", "referenceNumber"],
@@ -135,7 +123,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   portfolio_statement: {
     canonicalName: "Portfolio Statement",
-    aliases: ["portfolio statement", "depotauszug", "depotuebersicht", "depotübersicht", "portfolio valuation"],
     summary: "Portfolio or depot statement with total holdings value.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "amount", "currency", "referenceNumber"],
@@ -144,7 +131,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   trade_confirmation: {
     canonicalName: "Trade Confirmation",
-    aliases: ["trade confirmation", "wertpapierabrechnung", "kaufabrechnung", "verkaufsabrechnung", "transaction statement"],
     summary: "Buy or sell transaction confirmation for securities.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "dueDate", "amount", "currency", "referenceNumber"],
@@ -154,7 +140,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   financial_information: {
     canonicalName: "Financial Information",
-    aliases: ["financial information", "investor information", "market update", "fondsinformation"],
     summary: "Financial institution notice or informational update.",
     requiredFields: ["correspondent", "issueDate"],
     relevantFields: ["correspondentName", "issueDate", "referenceNumber", "amount", "currency"],
@@ -163,7 +148,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   payslip: {
     canonicalName: "Payslip",
-    aliases: ["payslip", "gehaltsabrechnung", "lohnabrechnung"],
     summary: "Payroll statement with salary and deductions.",
     requiredFields: ["correspondent", "issueDate", "amount", "currency"],
     relevantFields: ["correspondentName", "issueDate", "amount", "currency", "referenceNumber"],
@@ -172,7 +156,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   insurance_document: {
     canonicalName: "Insurance",
-    aliases: ["insurance", "versicherung", "policy"],
     summary: "Insurance-related letter, policy, or statement.",
     requiredFields: ["correspondent", "issueDate", "dueDate", "referenceNumber"],
     relevantFields: ["correspondentName", "issueDate", "dueDate", "referenceNumber", "expiryDate", "amount", "currency"],
@@ -183,7 +166,6 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
   },
   generic_letter: {
     canonicalName: "Letter",
-    aliases: ["letter", "brief", "notice", "generic"],
     summary: "Generic correspondence or notification.",
     requiredFields: ["correspondent", "issueDate"],
     relevantFields: ["correspondentName", "issueDate", "referenceNumber"],

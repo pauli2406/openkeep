@@ -14,21 +14,11 @@ export interface DocumentParseInput {
   filePath: string;
   mimeType: string;
   filename: string;
-  sizeBytes?: number;
 }
 
 export interface ChunkingInput {
   documentId: string;
   parsed: ParsedDocument;
-}
-
-export interface ChunkRecordInput {
-  heading: string | null;
-  text: string;
-  pageFrom: number | null;
-  pageTo: number | null;
-  strategyVersion: string;
-  metadata: Record<string, unknown>;
 }
 
 export interface MetadataExtractionInput {

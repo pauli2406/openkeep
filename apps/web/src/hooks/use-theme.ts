@@ -30,8 +30,8 @@ function persist(theme: Theme) {
 /**
  * Drives the `data-theme` attribute the token layer keys off.
  *
- * The initial value is also applied by an inline script in index.html so the
- * page never paints light before React mounts; this hook stays in sync with it.
+ * The initial value is also applied by /theme-bootstrap.js so the page never
+ * paints light before React mounts; this hook stays in sync with it.
  */
 export function useTheme() {
   const [theme, setThemeState] = useState<Theme>(() => {
@@ -44,11 +44,6 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
-
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
-    persist(next);
-  }, []);
 
   const toggleTheme = useCallback(() => {
     setThemeState((current) => {
@@ -71,5 +66,5 @@ export function useTheme() {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  return { theme, setTheme, toggleTheme };
+  return { theme, toggleTheme };
 }

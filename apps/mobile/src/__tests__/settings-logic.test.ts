@@ -32,7 +32,7 @@ import {
 } from "../screens/settings/taxonomy-logic";
 
 function row(id: string, name: string, count: number | null, builtin = false): TaxonomyRow {
-  return { id, name, slug: id, count, builtin, categoryName: null };
+  return { id, name, count, builtin, categoryName: null };
 }
 
 describe("taxonomy counts", () => {

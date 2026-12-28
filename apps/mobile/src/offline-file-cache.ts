@@ -1,11 +1,11 @@
 /**
- * The file half of the offline copy: downloading a document's bytes, writing
- * them where the viewer can open them, and cleaning up after itself.
+ * The file half of the offline copy: downloading a document's bytes and cleaning
+ * up after itself.
  *
  * It reaches the device through an injected `OfflineFileSystem` rather than
  * `expo-file-system` directly, so the download flow — preferring the searchable
- * PDF, writing to a temporary name before moving into place, collapsing
- * concurrent downloads of the same document — is testable without a device.
+ * PDF, collapsing concurrent downloads of the same document — is testable
+ * without a device.
  */
 import * as FileSystem from "expo-file-system/legacy";
 import { Buffer } from "buffer";
@@ -102,7 +102,7 @@ export function createOfflineFileCache({
   // Two viewers opening the same document must not race for the same file.
   const inFlight = new Map<
     string,
-    Promise<{ bytes: Uint8Array; extension: string; byteLength: number }>
+    Promise<{ bytes: Uint8Array; byteLength: number }>
   >();
 
   async function ensureDirs() {
@@ -168,12 +168,11 @@ export function createOfflineFileCache({
         throw new Error(`Download failed (${response.status})`);
       }
 
-      const extension = extensionForMime(searchable ? "application/pdf" : document.mimeType);
       const arrayBuffer = await response.arrayBuffer();
       // The bytes go to the caller, which puts them in the encrypted store. They
       // are deliberately not written to a file here: a plaintext copy on disk is
       // what this story exists to remove.
-      return { bytes: new Uint8Array(arrayBuffer), extension, byteLength: arrayBuffer.byteLength };
+      return { bytes: new Uint8Array(arrayBuffer), byteLength: arrayBuffer.byteLength };
     })();
 
     inFlight.set(document.id, run);

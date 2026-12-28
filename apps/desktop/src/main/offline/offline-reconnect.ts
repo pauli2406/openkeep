@@ -10,12 +10,10 @@ export type ReconnectTimer = {
 /**
  * The way out of an offline session.
  *
- * Mobile's offline mode is a dead end: its revalidation function is dead code
- * and nothing ever returns the app to live data short of a relaunch. Desktop
- * polls instead: while an offline session is open, the owning profile is
- * re-verified on an interval, and the first successful verification returns
- * the user to live data automatically — no click, no restart, and no offline
- * mutations to replay because offline is read-only by construction.
+ * While an offline session is open, the owning profile is re-verified on an
+ * interval, and the first successful verification returns the user to live data
+ * automatically — no click, no restart, and no offline mutations to replay
+ * because offline is read-only by construction.
  *
  * The verification is the ordinary profile activation, so its outcomes keep
  * their existing meanings: `connected` ends the offline session, a rejected
@@ -79,5 +77,3 @@ export function createOfflineReconnect({
     },
   };
 }
-
-export type OfflineReconnect = ReturnType<typeof createOfflineReconnect>;

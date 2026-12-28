@@ -38,9 +38,9 @@ export const processingJobStatuses = ["queued", "running", "completed", "failed"
 
 // --- Offline document cache ---
 //
-// Shared vocabulary for client-side offline caches. The mobile app keeps a
-// hand-copied equivalent (it deliberately has no workspace dependencies); the
-// desktop cache reads these directly so both clients describe the same thing.
+// Shared vocabulary for client-side offline caches. The mobile app does not
+// depend on this package and keeps a hand-copied equivalent; the desktop cache
+// reads these directly so both clients describe the same thing.
 
 /**
  * What an offline cache can say about itself. `lastCachedAt` is the newest
@@ -265,17 +265,6 @@ export const DocumentChunkSchema = z.object({
   contentHash: z.string().min(64).max(64),
   metadata: z.record(z.string(), z.unknown()).default({}),
   createdAt: z.string().min(1),
-});
-
-export const DocumentChunkEmbeddingSchema = z.object({
-  documentId: z.string().uuid(),
-  chunkIndex: z.number().int().nonnegative(),
-  provider: EmbeddingProviderSchema,
-  model: z.string().min(1),
-  dimensions: z.number().int().positive(),
-  contentHash: z.string().min(64).max(64),
-  createdAt: z.string().min(1),
-  updatedAt: z.string().min(1),
 });
 
 export const TagSchema = z.object({
@@ -1214,15 +1203,6 @@ export const ProcessingStatusResponseSchema = z.object({
   recentJobs: z.array(ProcessingStatusJobSchema),
 });
 
-export const QueueDocumentProcessingPayloadSchema = z.object({
-  documentId: z.string().uuid(),
-  force: z.boolean().default(false),
-  processingJobId: z.string().uuid().optional(),
-  retryCount: z.number().int().nonnegative().default(0),
-  parseProvider: ParseProviderSchema.optional(),
-  fallbackParseProvider: ParseProviderSchema.nullable().optional(),
-});
-
 export const QueueDocumentEmbeddingPayloadSchema = z.object({
   documentId: z.string().uuid(),
   force: z.boolean().default(false),
@@ -1730,16 +1710,11 @@ export const WatchFolderScanResponseSchema = z.object({
 export type BoundingBox = z.infer<typeof BoundingBoxSchema>;
 export type ParseProvider = z.infer<typeof ParseProviderSchema>;
 export type EmbeddingProvider = z.infer<typeof EmbeddingProviderSchema>;
-export type ParsedDocumentLine = z.infer<typeof ParsedDocumentLineSchema>;
-export type ParsedDocumentBlock = z.infer<typeof ParsedDocumentBlockSchema>;
-export type ParsedDocumentTableCell = z.infer<typeof ParsedDocumentTableCellSchema>;
 export type ParsedDocumentTable = z.infer<typeof ParsedDocumentTableSchema>;
 export type ParsedDocumentKeyValue = z.infer<typeof ParsedDocumentKeyValueSchema>;
 export type ParsedDocumentChunkHint = z.infer<typeof ParsedDocumentChunkHintSchema>;
-export type ParsedDocumentPage = z.infer<typeof ParsedDocumentPageSchema>;
 export type ParsedDocument = z.infer<typeof ParsedDocumentSchema>;
 export type DocumentChunk = z.infer<typeof DocumentChunkSchema>;
-export type DocumentChunkEmbedding = z.infer<typeof DocumentChunkEmbeddingSchema>;
 export type Tag = z.infer<typeof TagSchema>;
 export type Correspondent = z.infer<typeof CorrespondentSchema>;
 export type CorrespondentIntelligence = z.infer<typeof CorrespondentIntelligenceSchema>;
@@ -1750,10 +1725,8 @@ export type ReviewEvidence = z.infer<typeof ReviewEvidenceSchema>;
 export type ManualOverrideField = z.infer<typeof ManualOverrideFieldSchema>;
 export type ManualOverrides = z.infer<typeof ManualOverridesSchema>;
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
-export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
 export type EmbeddingStatus = z.infer<typeof EmbeddingStatusSchema>;
 export type ReviewReason = z.infer<typeof ReviewReasonSchema>;
-export type ProcessingJobStatus = z.infer<typeof ProcessingJobStatusSchema>;
 export type ProcessingJobSummary = z.infer<typeof ProcessingJobSummarySchema>;
 export type Document = z.infer<typeof DocumentSchema>;
 export type UploadDocumentResponse = z.infer<typeof UploadDocumentResponseSchema>;
@@ -1763,19 +1736,13 @@ export type SemanticMatchedChunk = z.infer<typeof SemanticMatchedChunkSchema>;
 export type SemanticSearchRequest = z.infer<typeof SemanticSearchRequestSchema>;
 export type SemanticSearchResult = z.infer<typeof SemanticSearchResultSchema>;
 export type SemanticSearchResponse = z.infer<typeof SemanticSearchResponseSchema>;
-export type DashboardInsightStats = z.infer<typeof DashboardInsightStatsSchema>;
-export type CorrespondentTypeCount = z.infer<typeof CorrespondentTypeCountSchema>;
-export type DashboardTopCorrespondent = z.infer<typeof DashboardTopCorrespondentSchema>;
 export type DashboardDeadlineItem = z.infer<typeof DashboardDeadlineItemSchema>;
 export type MonthlyActivityPoint = z.infer<typeof MonthlyActivityPointSchema>;
 export type DashboardInsightsResponse = z.infer<typeof DashboardInsightsResponseSchema>;
 export type CorrespondentSummaryStatus = z.infer<typeof CorrespondentSummaryStatusSchema>;
-export type CorrespondentTimelinePoint = z.infer<typeof CorrespondentTimelinePointSchema>;
 export type CorrespondentInsightsResponse = z.infer<
   typeof CorrespondentInsightsResponseSchema
 >;
-export type DocumentsTimelineMonth = z.infer<typeof DocumentsTimelineMonthSchema>;
-export type DocumentsTimelineYear = z.infer<typeof DocumentsTimelineYearSchema>;
 export type DocumentsTimelineResponse = z.infer<typeof DocumentsTimelineResponseSchema>;
 export type DeadlineWindow = z.infer<typeof DeadlineWindowSchema>;
 export type NotificationItem = z.infer<typeof NotificationItemSchema>;
@@ -1799,7 +1766,6 @@ export type RequeueDocumentProcessingRequest = z.infer<
 export type RequeueDocumentProcessingResponse = z.infer<
   typeof RequeueDocumentProcessingResponseSchema
 >;
-export type ReprocessDocumentRequest = z.infer<typeof ReprocessDocumentRequestSchema>;
 export type BatchReprocessDocumentsRequest = z.infer<
   typeof BatchReprocessDocumentsRequestSchema
 >;
@@ -1808,9 +1774,7 @@ export type BatchReprocessDocumentsResponse = z.infer<
 >;
 export type LoginInput = z.infer<typeof LoginSchema>;
 export type SetupOwnerInput = z.infer<typeof SetupOwnerSchema>;
-export type RefreshInput = z.infer<typeof RefreshSchema>;
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
-export type TwoFactorChallenge = z.infer<typeof TwoFactorChallengeSchema>;
 export type TwoFactorLoginInput = z.infer<typeof TwoFactorLoginSchema>;
 export type TwoFactorSetupResponse = z.infer<typeof TwoFactorSetupResponseSchema>;
 export type EnableTwoFactorInput = z.infer<typeof EnableTwoFactorSchema>;
@@ -1827,16 +1791,8 @@ export type SuccessResponse = z.infer<typeof SuccessResponseSchema>;
 export type AuthTokens = z.infer<typeof AuthTokensSchema>;
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
-export type ParseProviderAvailability = z.infer<typeof ParseProviderAvailabilitySchema>;
-export type EmbeddingProviderAvailability = z.infer<
-  typeof EmbeddingProviderAvailabilitySchema
->;
 export type HealthProvidersResponse = z.infer<typeof HealthProvidersResponseSchema>;
-export type ProcessingStatusJob = z.infer<typeof ProcessingStatusJobSchema>;
 export type ProcessingStatusResponse = z.infer<typeof ProcessingStatusResponseSchema>;
-export type QueueDocumentProcessingPayload = z.infer<
-  typeof QueueDocumentProcessingPayloadSchema
->;
 export type QueueDocumentEmbeddingPayload = z.infer<
   typeof QueueDocumentEmbeddingPayloadSchema
 >;
@@ -1861,30 +1817,13 @@ export type DeleteDocumentResponse = z.infer<typeof DeleteDocumentResponseSchema
 export type AnswerCitation = z.infer<typeof AnswerCitationSchema>;
 export type AnswerRoute = z.infer<typeof AnswerRouteSchema>;
 export type AnswerStructuredData = z.infer<typeof AnswerStructuredDataSchema>;
-export type AnswerStructuredDocumentList = z.infer<typeof AnswerStructuredDocumentListSchema>;
 export type AnswerStructuredPayload = z.infer<typeof AnswerStructuredPayloadSchema>;
 export type AnswerQueryRequest = z.infer<typeof AnswerQueryRequestSchema>;
 export type AnswerHistoryTurn = z.infer<typeof AnswerHistoryTurnSchema>;
 export type SearchDocumentsFilters = z.infer<typeof SearchDocumentsFiltersSchema>;
 export type AnswerQueryResponse = z.infer<typeof AnswerQueryResponseSchema>;
-export type DocumentAskRequest = z.infer<typeof DocumentAskRequestSchema>;
-export type DocumentAskCitation = z.infer<typeof DocumentAskCitationSchema>;
-export type SaveDocumentQaEntryRequest = z.infer<typeof SaveDocumentQaEntryRequestSchema>;
 export type DocumentAskResponse = z.infer<typeof DocumentAskResponseSchema>;
 export type DocumentSummaryResponse = z.infer<typeof DocumentSummaryResponseSchema>;
-export type ArchiveTag = z.infer<typeof ArchiveTagSchema>;
-export type ArchiveCorrespondent = z.infer<typeof ArchiveCorrespondentSchema>;
-export type ArchiveDocumentType = z.infer<typeof ArchiveDocumentTypeSchema>;
-export type ArchiveFile = z.infer<typeof ArchiveFileSchema>;
-export type ArchiveDocument = z.infer<typeof ArchiveDocumentSchema>;
-export type ArchiveDocumentTagLink = z.infer<typeof ArchiveDocumentTagLinkSchema>;
-export type ArchiveDocumentPage = z.infer<typeof ArchiveDocumentPageSchema>;
-export type ArchiveDocumentTextBlock = z.infer<typeof ArchiveDocumentTextBlockSchema>;
-export type ArchiveDocumentChunk = z.infer<typeof ArchiveDocumentChunkSchema>;
-export type ArchiveDocumentChunkEmbedding = z.infer<typeof ArchiveDocumentChunkEmbeddingSchema>;
-export type ArchiveProcessingJob = z.infer<typeof ArchiveProcessingJobSchema>;
-export type ArchiveAuditEvent = z.infer<typeof ArchiveAuditEventSchema>;
-export type ArchiveDerivedObject = z.infer<typeof ArchiveDerivedObjectSchema>;
 export type ArchiveSnapshot = z.infer<typeof ArchiveSnapshotSchema>;
 export type ImportableArchiveSnapshot = z.infer<typeof ImportableArchiveSnapshotSchema>;
 export type ArchiveImportRequest = z.infer<typeof ArchiveImportRequestSchema>;

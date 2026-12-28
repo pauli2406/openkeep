@@ -7,9 +7,8 @@
  * `expo-sqlite` — hence the thin adapter.
  *
  * `createTestFileSystem` is an in-memory stand-in for `expo-file-system`, which
- * has no Node equivalent. What it verifies is the cache's own flow — temporary
- * name then move, byte accounting, concurrent-download collapsing — not the
- * platform's file API.
+ * has no Node equivalent. What it verifies is the cache's own flow — byte
+ * accounting, concurrent-download collapsing — not the platform's file API.
  */
 import { DatabaseSync } from "node:sqlite";
 import type { ArchiveDocument } from "../lib";
@@ -20,7 +19,7 @@ import type {
   OfflineSqlParam,
 } from "../offline-metadata-store";
 
-export function createTestDatabase(): OfflineDatabase & { close(): void } {
+export function createTestDatabase(): OfflineDatabase {
   const db = new DatabaseSync(":memory:");
   return {
     async execAsync(source: string) {
@@ -40,9 +39,6 @@ export function createTestDatabase(): OfflineDatabase & { close(): void } {
         .prepare(source)
         .all(...params)
         .map((row) => ({ ...row }) as T);
-    },
-    close() {
-      db.close();
     },
   };
 }

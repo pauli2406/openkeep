@@ -345,6 +345,11 @@ describe("LlmService", () => {
   });
 
   it("shares one deadline across the whole fallback chain", async () => {
+    // The chain creates its deadline first; every later timeout never fires.
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(deadline.signal)
+      .mockImplementation(() => new AbortController().signal);
     const signals: Array<AbortSignal | null | undefined> = [];
     vi.spyOn(global, "fetch").mockImplementation((_input, init) => {
       signals.push((init as RequestInit | undefined)?.signal);
@@ -368,12 +373,10 @@ describe("LlmService", () => {
       // drain
     }
 
-    // Both providers were attempted, and every attempt carries a signal that is
-    // composed with the shared deadline rather than a fresh per-provider timeout.
+    // Both providers were attempted, and the one deadline ends both attempts.
     expect(signals).toHaveLength(2);
-    for (const signal of signals) {
-      expect(signal).toBeInstanceOf(AbortSignal);
-    }
+    deadline.abort();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
   });
 
   it("sends a json_schema response_format to Mistral when a schema is provided", async () => {

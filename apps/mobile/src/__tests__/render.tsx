@@ -58,6 +58,3 @@ export async function renderThemed(
 export function styleOf(node: { props: { style?: unknown } }): Record<string, unknown> {
   return (StyleSheet.flatten(node.props.style as never) ?? {}) as Record<string, unknown>;
 }
-
-/** 393pt is the design width; a device this size is what the tickets specified. */
-export const DEVICE = { width: 393, height: 852 } as const;

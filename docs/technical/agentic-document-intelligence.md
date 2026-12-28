@@ -135,7 +135,6 @@ Current document type registry entries:
 The registry defines:
 
 - canonical names
-- aliases
 - summaries
 - required fields
 - relevant fields

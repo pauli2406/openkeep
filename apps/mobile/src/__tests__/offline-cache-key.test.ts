@@ -9,7 +9,6 @@
 import {
   CACHE_KEY_BYTES,
   SecureStoreUnavailableError,
-  forgetCacheKey,
   loadOrCreateCacheKey,
   type SecureKeyStore,
 } from "../offline-cache-key";
@@ -40,9 +39,6 @@ function createKeyStore(options: {
         throw new Error("cannot write");
       }
       entries.set(key, value);
-    },
-    deleteItemAsync: async (key) => {
-      entries.delete(key);
     },
   };
   return { store, entries };
@@ -166,14 +162,5 @@ describe("when the previous key is gone", () => {
 
     expect(result.recreated).toBe(true);
     expect(result.key).not.toBe("truncated");
-  });
-
-  it("forgets a key when asked", async () => {
-    const { store, entries } = createKeyStore();
-    await loadOrCreateCacheKey({ scope: "user--archive", store, randomBytes: fixedBytes });
-
-    await forgetCacheKey({ scope: "user--archive", store });
-
-    expect(entries.size).toBe(0);
   });
 });

@@ -18,8 +18,8 @@ pnpm --filter @openkeep/mobile test:visual:local     # skip the container (see b
   fixture in `visual/fixtures.ts` reached through the same `authFetch` /
   `streamFetch` the app always uses. Every screen, hook and query above that line
   is the real one.
-- the modules with no browser implementation → small stubs: the PDF view, the OS
-  scanner, the file viewer, blob storage, SQLite, secure storage, `pdf-lib`.
+- the modules with no browser implementation → small stubs: the PDF view, the file
+  viewer, SQLite, secure storage, `pdf-lib`.
 
 Playwright then walks the app the way a person would — opening the menu, tapping rows,
 the import button — and captures each screen.

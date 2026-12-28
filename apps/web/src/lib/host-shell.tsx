@@ -64,10 +64,6 @@ export function ShellAccessoryProvider({
   );
 }
 
-export function useHostSessionMode(): HostSessionMode {
-  return useContext(HostShellContext).sessionMode;
-}
-
 /** True while the host serves a read-only offline copy of the archive. */
 export function useOfflineReadOnly(): boolean {
   return useContext(HostShellContext).sessionMode === "offline";

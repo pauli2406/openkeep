@@ -64,8 +64,8 @@ export function FullScreenModal({
 import { text } from "../typography";
 
 /**
- * A screen is an app bar plus a body. The bar is 46pt with the title on the
- * left and actions on the right; the giant title block is gone.
+ * A screen is an app bar plus a body. The bar has the title on the left and
+ * actions on the right.
  *
  * `padded` is for screens whose body is cards or a form. Row lists run
  * edge to edge and pass `padded={false}`.
@@ -76,12 +76,9 @@ export function Screen({
   children,
   scroll = true,
   right,
-  leading,
   onBack,
-  backIcon = "chevron-left",
   notice,
   contentContainerStyle,
-  includeTopSafeArea = true,
   padded = true,
   footer,
   hideHeader = false,
@@ -92,20 +89,15 @@ export function Screen({
   children: ReactNode;
   scroll?: boolean;
   right?: ReactNode;
-  /** Sits left of the title — Today puts the logo mark there. */
-  leading?: ReactNode;
   /**
    * A stack screen carries its back affordance in this bar. Every route that
    * renders a `Screen` has its native header switched off, so without this the
    * screen would be a dead end.
    */
   onBack?: () => void;
-  /** `close` for a sheet-like screen such as the import draft. */
-  backIcon?: "chevron-left" | "close";
   /** A full-bleed strip between the bar and the body — see `Notice`. */
   notice?: ReactNode;
   contentContainerStyle?: ViewStyle;
-  includeTopSafeArea?: boolean;
   padded?: boolean;
   /**
    * Pinned below the body, outside the scroll area — an action bar that has to
@@ -159,7 +151,7 @@ export function Screen({
   );
 
   return (
-    <SafeAreaView edges={includeTopSafeArea && !inShell ? ["top"] : []} style={styles.safeArea}>
+    <SafeAreaView edges={!inShell ? ["top"] : []} style={styles.safeArea}>
       {inShell ? null : (
       <View style={[styles.appBar, onBack ? styles.appBarWithBack : null]}>
         {onBack ? (
@@ -170,13 +162,12 @@ export function Screen({
             style={({ pressed }) => [styles.backButton, pressed ? styles.backButtonPressed : null]}
           >
             <MaterialCommunityIcons
-              name={backIcon}
+              name="chevron-left"
               size={22}
-              color={backIcon === "close" ? colors.ink : colors.accent}
+              color={colors.accent}
             />
           </Pressable>
         ) : null}
-        {leading}
         {titleMeta ? (
           <View style={styles.appBarTitleWrap}>
             <Text style={styles.appBarTitle} numberOfLines={1}>
@@ -222,7 +213,7 @@ export function Screen({
   );
 }
 
-export type NoticeTone = "neutral" | "warn" | "bad";
+export type NoticeTone = "neutral" | "warn";
 
 /**
  * A one-line strip on the `bar` surface. Offline, read-only and queued all
@@ -231,29 +222,22 @@ export type NoticeTone = "neutral" | "warn" | "bad";
 export function Notice({
   label,
   tone = "neutral",
-  action,
-  onAction,
 }: {
   label: string;
   tone?: NoticeTone;
-  action?: string;
-  onAction?: () => void;
 }) {
   const styles = useStyles();
   const boxMap: Record<NoticeTone, ViewStyle> = {
     neutral: styles.noticeNeutral,
     warn: styles.noticeWarn,
-    bad: styles.noticeBad,
   };
   const dotMap: Record<NoticeTone, ViewStyle> = {
     neutral: styles.dotFaint,
     warn: styles.dotAmber,
-    bad: styles.dotRed,
   };
   const textMap: Record<NoticeTone, TextStyle> = {
     neutral: styles.noticeTextNeutral,
     warn: styles.noticeTextWarn,
-    bad: styles.noticeTextBad,
   };
 
   return (
@@ -262,11 +246,6 @@ export function Notice({
       <Text style={[styles.noticeText, textMap[tone]]} numberOfLines={2}>
         {label}
       </Text>
-      {action && onAction ? (
-        <Pressable onPress={onAction} hitSlop={10}>
-          <Text style={styles.noticeAction}>{action}</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -291,11 +270,9 @@ export function Panel({
 export function SectionHeader({
   label,
   count,
-  right,
 }: {
   label: string;
   count?: string | number;
-  right?: ReactNode;
 }) {
   const styles = useStyles();
   return (
@@ -304,105 +281,60 @@ export function SectionHeader({
         {label}
       </Text>
       {count !== undefined ? <Text style={styles.sectionHeaderCount}>{count}</Text> : null}
-      {right}
     </View>
   );
 }
 
-export type RowDot = "accent" | "amber" | "red" | "green" | "faint";
-
 /**
  * The workhorse. Every list in the app is a stack of these: an optional
- * leading dot, a title with an optional meta line, and a trailing value or
+ * leading icon, a title with an optional meta line, and a trailing value or
  * chevron.
  */
 export function Row({
   title,
   meta,
-  dot,
   value,
   valueMeta,
-  valueTone,
   leading,
   trailing,
-  accessory,
   chevron,
   onPress,
-  accessibilityActions,
-  onAccessibilityAction,
   onLongPress,
   selected = false,
   minHeight,
-  titleNumberOfLines = 1,
   metaMono = false,
   tone = "default",
-  pulse = false,
 }: {
   title: string;
   meta?: string;
-  dot?: RowDot;
   /** Trailing amount or value. Mono, because it is always a number. */
   value?: string;
   /** A second, smaller trailing line: a date, a count. */
   valueMeta?: string;
-  valueTone?: "ink" | "amber" | "red" | "green";
-  /** Replaces the dot with an icon or avatar. */
   leading?: ReactNode;
   /** Replaces the value column entirely. */
   trailing?: ReactNode;
-  /** Sits after the value column — a status pill, in the documents list. */
-  accessory?: ReactNode;
   chevron?: boolean;
   onPress?: () => void;
-  /**
-   * A gesture-free route to a swipe action, for VoiceOver / TalkBack / switch
-   * control. Passed straight through to the pressable.
-   */
-  accessibilityActions?: Array<{ name: string; label?: string }>;
-  onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
   /** Enters selection mode in the documents list. */
   onLongPress?: () => void;
   selected?: boolean;
-  /** 56 is the default; the design uses 50 for settings and 66 for Today. */
+  /** 56 is the default. */
   minHeight?: number;
-  titleNumberOfLines?: number;
   /** The meta line is a size or a count, so set it in mono. */
   metaMono?: boolean;
   /** `bad` tints the row for a failed document. */
   tone?: "default" | "bad";
-  /** A document still being processed breathes, so it reads as in flight. */
-  pulse?: boolean;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const { density } = useAppearance();
 
-  const dotStyles: Record<RowDot, ViewStyle> = {
-    accent: styles.dotAccent,
-    amber: styles.dotAmber,
-    red: styles.dotRed,
-    green: styles.dotGreen,
-    faint: styles.dotFaint,
-  };
-  const valueTones: Record<"ink" | "amber" | "red" | "green", TextStyle> = {
-    ink: styles.rowValueInk,
-    amber: styles.rowValueAmber,
-    red: styles.rowValueRed,
-    green: styles.rowValueGreen,
-  };
-
   const body = (
     <>
-      {leading ??
-        (dot ? (
-          pulse ? (
-            <PulsingDot style={dotStyles[dot]} />
-          ) : (
-            <View style={[styles.dot, dotStyles[dot]]} />
-          )
-        ) : null)}
+      {leading}
       <View style={styles.rowTextWrap}>
-        <Text style={styles.rowTitle} numberOfLines={titleNumberOfLines}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
           {title}
         </Text>
         {meta ? (
@@ -415,7 +347,7 @@ export function Row({
         (value !== undefined || valueMeta !== undefined ? (
           <View style={styles.rowValueWrap}>
             {value !== undefined ? (
-              <Text style={[styles.rowValue, valueTones[valueTone ?? "ink"]]} numberOfLines={1}>
+              <Text style={styles.rowValue} numberOfLines={1}>
                 {value}
               </Text>
             ) : null}
@@ -426,7 +358,6 @@ export function Row({
             ) : null}
           </View>
         ) : null)}
-      {accessory}
       {chevron ? (
         <MaterialCommunityIcons name="chevron-right" size={18} color={colors.faint} />
       ) : null}
@@ -448,8 +379,6 @@ export function Row({
       // that it can be opened.
       accessibilityRole="button"
       onPress={onPress}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={onAccessibilityAction}
       onLongPress={onLongPress}
       delayLongPress={350}
       style={({ pressed }) => [styles.row, sizing, tinted, pressed ? styles.rowPressed : null]}
@@ -559,19 +488,11 @@ export function Field({
   value,
   onChangeText,
   placeholder,
-  secureTextEntry,
-  multiline,
-  keyboardType,
-  autoCapitalize,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
-  secureTextEntry?: boolean;
-  multiline?: boolean;
-  keyboardType?: "default" | "email-address" | "numeric" | "url";
-  autoCapitalize?: "none" | "sentences" | "words" | "characters";
 }) {
   const styles = useStyles();
   const colors = useColors();
@@ -583,11 +504,7 @@ export function Field({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.dim}
-        secureTextEntry={secureTextEntry}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        autoCapitalize={autoCapitalize}
-        style={[styles.input, multiline ? styles.inputMultiline : null]}
+        style={styles.input}
       />
     </View>
   );
@@ -668,49 +585,6 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry?: () 
   );
 }
 
-/** A number and its label. Borderless — the strip around it draws the rules. */
-export function Metric({
-  label,
-  value,
-  tone = "ink",
-  onPress,
-}: {
-  label: string;
-  value: string | number;
-  tone?: "ink" | "amber" | "red" | "green";
-  onPress?: () => void;
-}) {
-  const styles = useStyles();
-  const toneMap: Record<"ink" | "amber" | "red" | "green", TextStyle> = {
-    ink: styles.metricValueInk,
-    amber: styles.metricValueAmber,
-    red: styles.metricValueRed,
-    green: styles.metricValueGreen,
-  };
-
-  const content = (
-    <>
-      <Text style={[styles.metricValue, toneMap[tone]]}>{value}</Text>
-      <Text style={styles.metricLabel} numberOfLines={1}>
-        {label}
-      </Text>
-    </>
-  );
-
-  if (onPress) {
-    return (
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [styles.metric, pressed ? styles.metricPressed : null]}
-      >
-        {content}
-      </Pressable>
-    );
-  }
-
-  return <View style={styles.metric}>{content}</View>;
-}
-
 const useStyles = createThemedStyles((c) => ({
   safeArea: {
     flex: 1,
@@ -777,9 +651,6 @@ const useStyles = createThemedStyles((c) => ({
   noticeWarn: {
     backgroundColor: c.amberSoft,
   },
-  noticeBad: {
-    backgroundColor: c.redSoft,
-  },
   noticeDot: {
     width: 6,
     height: 6,
@@ -795,13 +666,6 @@ const useStyles = createThemedStyles((c) => ({
   },
   noticeTextWarn: {
     color: c.amber,
-  },
-  noticeTextBad: {
-    color: c.red,
-  },
-  noticeAction: {
-    ...text.smallStrong,
-    color: c.accent,
   },
   content: {
     paddingBottom: 24,
@@ -888,18 +752,7 @@ const useStyles = createThemedStyles((c) => ({
   },
   rowValue: {
     ...text.amount,
-  },
-  rowValueInk: {
     color: c.ink,
-  },
-  rowValueAmber: {
-    color: c.amber,
-  },
-  rowValueRed: {
-    color: c.red,
-  },
-  rowValueGreen: {
-    color: c.green,
   },
   rowValueMeta: {
     ...text.numeric,
@@ -912,17 +765,8 @@ const useStyles = createThemedStyles((c) => ({
     flexShrink: 0,
     borderRadius: radii.pill,
   },
-  dotAccent: {
-    backgroundColor: c.accent,
-  },
   dotAmber: {
     backgroundColor: c.amber,
-  },
-  dotRed: {
-    backgroundColor: c.red,
-  },
-  dotGreen: {
-    backgroundColor: c.green,
   },
   dotFaint: {
     backgroundColor: c.muted,
@@ -1021,13 +865,6 @@ const useStyles = createThemedStyles((c) => ({
     color: c.ink,
     paddingHorizontal: 12,
   },
-  inputMultiline: {
-    height: undefined,
-    minHeight: 88,
-    paddingTop: 10,
-    paddingBottom: 10,
-    textAlignVertical: "top",
-  },
   pill: {
     alignSelf: "flex-start",
     paddingHorizontal: 8,
@@ -1100,33 +937,5 @@ const useStyles = createThemedStyles((c) => ({
   errorBody: {
     ...text.meta,
     color: c.ink,
-  },
-  metric: {
-    flex: 1,
-    minWidth: 0,
-    paddingVertical: 2,
-  },
-  metricPressed: {
-    opacity: 0.7,
-  },
-  metricValue: {
-    ...text.statValue,
-  },
-  metricValueInk: {
-    color: c.ink,
-  },
-  metricValueAmber: {
-    color: c.amber,
-  },
-  metricValueRed: {
-    color: c.red,
-  },
-  metricValueGreen: {
-    color: c.green,
-  },
-  metricLabel: {
-    ...text.small,
-    marginTop: 2,
-    color: c.muted,
   },
 }));

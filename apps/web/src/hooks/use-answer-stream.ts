@@ -6,7 +6,6 @@ import type {
   SemanticSearchResult,
 } from "@openkeep/types";
 
-type AnswerRoute = "semantic" | "structured" | "hybrid";
 type AnswerStructuredData =
   | {
       kind: "deadline_items";
@@ -68,7 +67,6 @@ export type StreamState = {
    */
   answerStatus: "answered" | "insufficient_evidence" | null;
   lowConfidence: boolean;
-  route: AnswerRoute | null;
   answerText: string;
   citations: AnswerCitation[];
   searchResults: SemanticSearchResult[];
@@ -83,7 +81,6 @@ export function useAnswerStream() {
     status: "idle",
     answerStatus: null,
     lowConfidence: false,
-    route: null,
     answerText: "",
     citations: [],
     searchResults: [],
@@ -118,7 +115,6 @@ export function useAnswerStream() {
       status: "searching",
       answerStatus: null,
       lowConfidence: false,
-      route: null,
       answerText: "",
       citations: [],
       searchResults: [],
@@ -182,10 +178,6 @@ export function useAnswerStream() {
                 typeof parsed.lowConfidence === "boolean"
                   ? parsed.lowConfidence
                   : s.lowConfidence,
-              route:
-                parsed.route === "semantic" || parsed.route === "structured" || parsed.route === "hybrid"
-                  ? parsed.route
-                  : s.route,
               citations: Array.isArray(parsed.citations)
                 ? (parsed.citations as AnswerCitation[])
                 : s.citations,
@@ -228,12 +220,6 @@ export function useAnswerStream() {
     }
   }, []);
 
-  const cancel = useCallback(() => {
-    generationRef.current += 1;
-    abortRef.current?.abort();
-    setState((s) => ({ ...s, status: s.status === "idle" ? "idle" : "done" }));
-  }, []);
-
   const reset = useCallback(() => {
     generationRef.current += 1;
     abortRef.current?.abort();
@@ -241,7 +227,6 @@ export function useAnswerStream() {
       status: "idle",
       answerStatus: null,
       lowConfidence: false,
-      route: null,
       answerText: "",
       citations: [],
       searchResults: [],
@@ -251,5 +236,5 @@ export function useAnswerStream() {
     });
   }, []);
 
-  return { ...state, startStream, cancel, reset };
+  return { ...state, startStream, reset };
 }

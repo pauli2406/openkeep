@@ -38,22 +38,8 @@ const connected: DesktopSessionState = {
 
 function installBridge() {
   const bridge: DesktopBridge = createDesktopBridgeStub({
-    session: {
-      restore: vi.fn(async (): Promise<DesktopSessionState> => ({
-        status: "disconnected",
-        reason: "choose-profile",
-      })),
-      connect: vi.fn(async () => connected),
-      retry: vi.fn(async () => connected),
-    },
     profiles: {
-      list: vi.fn(async () => ({ profiles, activeProfileId: profiles[0].id })),
       activate: vi.fn(async () => connected),
-      rename: vi.fn(async () => ({ profiles, activeProfileId: profiles[0].id })),
-      remove: vi.fn(async (): Promise<DesktopSessionState> => ({
-        status: "disconnected",
-        reason: "choose-profile",
-      })),
     },
   });
   Object.defineProperty(window, "openkeepDesktop", {

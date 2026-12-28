@@ -193,7 +193,3 @@ export function createDesktopLifecycleStateStore({
     },
   };
 }
-
-export type DesktopLifecycleStateStore = ReturnType<
-  typeof createDesktopLifecycleStateStore
->;

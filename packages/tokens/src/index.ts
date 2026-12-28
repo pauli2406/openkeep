@@ -6,7 +6,6 @@ import { dark, light } from "./palette.generated";
 
 export type ThemeName = "light" | "dark";
 export type Palette = typeof light;
-export type Gradient = Palette["gradient"][keyof Palette["gradient"]];
 
 export const palettes: Record<ThemeName, Palette> = { light, dark };
 

@@ -148,7 +148,6 @@ export function OfflineArchiveScreen() {
         ) : null}
       </Panel>
 
-      {/* Exactly what CacheSummary exposes */}
       <View style={styles.stats}>
         {stats.map((stat) => (
           <View key={stat.label} style={styles.stat}>
@@ -210,7 +209,6 @@ export function OfflineArchiveScreen() {
         </Panel>
       </View>
 
-      {/* No full download, and no setting that pretends there is one */}
       <View style={styles.callout}>
         <MaterialCommunityIcons name="information-outline" size={16} color={colors.accentSoftInk} />
         <Text style={styles.calloutText}>{t("offline.callout")}</Text>

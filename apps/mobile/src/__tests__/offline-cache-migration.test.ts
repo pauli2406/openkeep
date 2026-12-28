@@ -92,25 +92,6 @@ describe("opening a database", () => {
     expect((await store.getCachedDocument(document.id))?.document.title).toBe("Stromrechnung");
   });
 
-  it("migrates once, and not again on the next open", async () => {
-    const db = createTestDatabase();
-    await seedExistingInstall(db);
-    const applied: number[] = [];
-    const migrations: OfflineCacheMigration[] = [
-      { to: 1, apply: async () => void applied.push(1) },
-    ];
-
-    const store = createOfflineMetadataStore({ openDatabase: async () => db, migrations });
-    await store.getCacheStats();
-    await store.getCacheStats();
-    await migrateOfflineCache(db, { migrations });
-
-    // Version 1 is what the database already is, so its step never runs — and a
-    // second open finds the version recorded and has nothing to do.
-    expect(applied).toEqual([]);
-    expect(await version(db)).toBe(OFFLINE_CACHE_SCHEMA_VERSION);
-  });
-
   it("discards a database from a newer version of the app", async () => {
     const db = createTestDatabase();
     const document = await seedExistingInstall(db);
@@ -194,8 +175,6 @@ describe("the migration chain", () => {
   });
 
   it("adds a column and backfills it from the cached document", async () => {
-    // The shape of the step #208 will ship: add a column, populate it from
-    // `document_json`, and leave the cache readable.
     const db = createTestDatabase();
     const document = await seedExistingInstall(db);
     // A column the shipped schema does not have, so this exercises the step

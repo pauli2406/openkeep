@@ -277,7 +277,6 @@ export function createDesktopTrayLifecycle({
         tray.on("double-click", showWindow);
       }
       await refreshMenu();
-      return { trayAvailable: Boolean(tray) };
     },
 
     attachWindow(window: LifecycleWindow) {
@@ -316,7 +315,6 @@ export function createDesktopTrayLifecycle({
     },
 
     showWindow,
-    hideWindow,
     refreshMenu,
     captureWindowBounds,
     requestQuit,
