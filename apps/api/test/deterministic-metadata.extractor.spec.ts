@@ -131,6 +131,19 @@ describe("DeterministicMetadataExtractor", () => {
     expect(result.reviewReasons).toEqual([]);
   });
 
+  it.each([
+    ["Total: 1234.56 EUR", 1234.56, "EUR"],
+    ["Gesamtbetrag: -1.234,56 EUR", -1234.56, "EUR"],
+    ["Rechnung über 1234,56 EUR", 1234.56, "EUR"],
+    ["Wartung 1 199,00 EUR", 199, "EUR"],
+  ])("reads the full amount from %j", async (text, amount, currency) => {
+    const input = await buildParsedInput("invoice.en.txt");
+    const result = await extractor.extract({ ...input, parsed: { ...input.parsed, text } });
+
+    expect(result.amount).toBe(amount);
+    expect(result.currency).toBe(currency);
+  });
+
   it("flags invoice-like documents with missing required fields in structured review evidence", async () => {
     const lines = [
       "Invoice",

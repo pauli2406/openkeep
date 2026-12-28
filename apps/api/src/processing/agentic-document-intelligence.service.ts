@@ -14,6 +14,7 @@ import {
   TitleSummaryResponseSchema,
   TypedExtractionResponseSchema,
 } from "./agent-schemas";
+import { AMOUNT_PATTERN, findAmountValue, findTotalAmount } from "./amount.util";
 import { CorrespondentResolutionService } from "./correspondent-resolution.service";
 import {
   DOCUMENT_TYPE_DEFINITIONS,
@@ -1373,13 +1374,7 @@ export class AgenticDocumentIntelligenceService {
       return Number(value.toFixed(2));
     }
     if (typeof value === "string") {
-      const direct = normalizeAmountValue(value);
-      if (direct !== null) {
-        return direct;
-      }
-
-      const numericMatch = value.match(/\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?|\d+(?:[.,]\d{2})?/);
-      return normalizeAmountValue(numericMatch?.[0]);
+      return normalizeAmountValue(value) ?? findAmountValue(value);
     }
     return null;
   }
@@ -1457,10 +1452,7 @@ export class AgenticDocumentIntelligenceService {
       return structuredField.value.trim();
     }
 
-    const match = input.parsed.text.match(
-      /(?:betrag|gesamt(?:betrag)?|summe|total(?: due)?|amount due|zu zahlen)\s*[:\-]?\s*((?:€|eur|\$|usd)?\s*\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?(?:\s*(?:€|eur|\$|usd))?)/i,
-    );
-    return match?.[1]?.trim() ?? null;
+    return findTotalAmount(input.parsed.text);
   }
 
   private findCurrency(input: MetadataExtractionInput): string | null {
@@ -1522,26 +1514,28 @@ export class AgenticDocumentIntelligenceService {
   ): { amount: number; currency: string } | null {
     const normalized = text.replace(/\u00a0/g, " ");
     const activePremiumPatterns = [
-      /(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*(EUR|€)/i,
-      /(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?)\s*(EUR|€)/i,
+      new RegExp(String.raw`(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
+      new RegExp(String.raw`(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
     ];
 
     for (const pattern of activePremiumPatterns) {
       const match = normalized.match(pattern);
-      if (match?.[1]) {
+      const amount = normalizeAmountValue(match?.[1]);
+      if (match && amount !== null) {
         return {
-          amount: Number(match[1].replace(/\./g, "").replace(",", ".")),
+          amount,
           currency: match[2] === "€" ? "EUR" : match[2].trim().toUpperCase(),
         };
       }
     }
 
     const lineBasedMonthly = normalized.match(
-      /(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?((?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:,\d{2})?))(?:\s*(EUR|€))?/i,
+      new RegExp(String.raw`(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?(${AMOUNT_PATTERN})(?:\s*(EUR|€))?`, "i"),
     );
-    if (lineBasedMonthly?.[1]) {
+    const monthlyAmount = normalizeAmountValue(lineBasedMonthly?.[1]);
+    if (lineBasedMonthly && monthlyAmount !== null) {
       return {
-        amount: Number(lineBasedMonthly[1].replace(/\./g, "").replace(",", ".")),
+        amount: monthlyAmount,
         currency: lineBasedMonthly[2] === "€" || !lineBasedMonthly[2] ? "EUR" : lineBasedMonthly[2].trim().toUpperCase(),
       };
     }

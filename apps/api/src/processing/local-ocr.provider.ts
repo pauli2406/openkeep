@@ -16,6 +16,13 @@ interface NormalizedImageSet {
   strategy: string;
 }
 
+interface TextParseOptions {
+  reviewReasons?: ParsedDocument["reviewReasons"];
+  parseStrategy?: string;
+  temporaryPaths?: string[];
+  warnings?: string[];
+}
+
 @Injectable()
 export class LocalDocumentParseProvider implements DocumentParseProvider {
   readonly provider = "local-ocr" as const;
@@ -97,15 +104,18 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
         searchablePdfPath,
       ]);
 
-      const text = await readFile(sidecarPath, "utf8");
-      if (text.trim().length >= this.configService.get("OCR_EMPTY_TEXT_THRESHOLD")) {
-        return {
-          ...this.fromText(text, {
-            parseStrategy: "ocrmypdf-sidecar",
-            temporaryPaths,
-          }),
-          searchablePdfPath,
-        };
+      const parsed = this.fromPageTexts(
+        this.mergePageTexts(
+          await readFile(sidecarPath, "utf8"),
+          await this.readEmbeddedPageTexts(filePath),
+        ),
+        {
+          parseStrategy: "ocrmypdf-page-text",
+          temporaryPaths,
+        },
+      );
+      if (parsed.text.length >= this.configService.get("OCR_EMPTY_TEXT_THRESHOLD")) {
+        return { ...parsed, searchablePdfPath };
       }
     } catch {
       // Fall through to page rasterization when OCRmyPDF is unavailable,
@@ -140,6 +150,31 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
       },
       temporaryPaths,
     };
+  }
+
+  private async readEmbeddedPageTexts(filePath: string): Promise<string[]> {
+    // -layout keeps a label and its amount on one line when a wide gap separates them.
+    const { stdout } = await exec("pdftotext", ["-layout", "-enc", "UTF-8", filePath, "-"]);
+    return stdout
+      .split("\f")
+      .map((pageText) => pageText.replace(/ {2,}/g, " ").replace(/\n\s*\n/g, "\n\n").trim());
+  }
+
+  /**
+   * With --skip-text the sidecar holds OCR text only for scanned pages. A run of pages that
+   * already had text is a single placeholder, which stands for all pages of the run.
+   */
+  private mergePageTexts(sidecar: string, embeddedPageTexts: string[]): string[] {
+    return sidecar.split("\f").flatMap((ocrText) => {
+      const skipped = ocrText.match(/^\[OCR skipped on page\(s\) (\d+)(?:-(\d+))?\]$/);
+      if (!skipped) {
+        return [ocrText.trim()];
+      }
+
+      const first = Number(skipped[1]);
+      const last = Number(skipped[2] ?? first);
+      return embeddedPageTexts.slice(first - 1, last);
+    });
   }
 
   private async normalizeToPageImages(
@@ -257,22 +292,24 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
 
   private fromText(
     text: string,
-    options?: {
-      reviewReasons?: ParsedDocument["reviewReasons"];
-      parseStrategy?: string;
-      temporaryPaths?: string[];
-      warnings?: string[];
-    },
+    options?: TextParseOptions,
   ): ParsedDocument {
     const normalized = text.replace(/\r\n/g, "\n").trim();
-    const pages = normalized.length === 0 ? [] : this.splitTextIntoPages(normalized);
+    return this.fromPageTexts(normalized.length === 0 ? [] : normalized.split("\f"), options);
+  }
+
+  private fromPageTexts(
+    pageTexts: string[],
+    options?: TextParseOptions,
+  ): ParsedDocument {
+    const text = pageTexts.join("\f").trim();
 
     return {
       provider: this.provider,
       parseStrategy: options?.parseStrategy ?? "text-fallback",
-      text: normalized,
-      language: this.detectLanguage(normalized),
-      pages,
+      text,
+      language: this.detectLanguage(text),
+      pages: this.buildTextPages(pageTexts),
       tables: [],
       keyValues: [],
       chunkHints: [],
@@ -285,8 +322,8 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
     };
   }
 
-  private splitTextIntoPages(text: string): ParsedDocument["pages"] {
-    return text.split(/\f+/).map((pageText, pageIndex) => {
+  private buildTextPages(pageTexts: string[]): ParsedDocument["pages"] {
+    return pageTexts.map((pageText, pageIndex) => {
       const lines = pageText
         .split("\n")
         .map((line) => line.trim())
@@ -325,7 +362,7 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
   ): ParsedDocument["pages"][number] {
     const rows = tsv.split(/\r?\n/).slice(1);
     const grouped = new Map<
-      number,
+      string,
       {
         lineIndex: number;
         left: number;
@@ -347,7 +384,8 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
       }
 
       const level = Number(columns[0]);
-      const lineNumber = Number(columns[4]);
+      // line_num restarts in every paragraph and par_num in every block.
+      const lineKey = columns.slice(2, 5).join(":");
       const wordNumber = Number(columns[5]);
       const left = Number(columns[6]);
       const top = Number(columns[7]);
@@ -359,7 +397,7 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
         continue;
       }
 
-      const existing = grouped.get(lineNumber);
+      const existing = grouped.get(lineKey);
       if (existing) {
         existing.words.push(text);
         existing.left = Math.min(existing.left, left);
@@ -367,8 +405,8 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
         existing.right = Math.max(existing.right, left + width);
         existing.bottom = Math.max(existing.bottom, top + height);
       } else {
-        grouped.set(lineNumber, {
-          lineIndex: Math.max(0, lineNumber - 1),
+        grouped.set(lineKey, {
+          lineIndex: grouped.size,
           left,
           top,
           right: left + width,
@@ -382,34 +420,30 @@ export class LocalDocumentParseProvider implements DocumentParseProvider {
       pageNumber,
       width: null,
       height: null,
-      lines: [...grouped.values()]
-        .sort((a, b) => a.lineIndex - b.lineIndex)
-        .map((line) => ({
-          lineIndex: line.lineIndex,
-          text: line.words.join(" "),
-          boundingBox: {
-            x: line.left,
-            y: line.top,
-            width: line.right - line.left,
-            height: line.bottom - line.top,
-          },
-        })),
-      blocks: [...grouped.values()]
-        .sort((a, b) => a.lineIndex - b.lineIndex)
-        .map((line, blockIndex) => ({
-          blockIndex,
-          role:
-            blockIndex === 0 && line.words.join(" ").length < 160 ? "heading" : "paragraph",
-          text: line.words.join(" "),
-          boundingBox: {
-            x: line.left,
-            y: line.top,
-            width: line.right - line.left,
-            height: line.bottom - line.top,
-          },
-          lineIndices: [line.lineIndex],
-          metadata: {},
-        })),
+      lines: [...grouped.values()].map((line) => ({
+        lineIndex: line.lineIndex,
+        text: line.words.join(" "),
+        boundingBox: {
+          x: line.left,
+          y: line.top,
+          width: line.right - line.left,
+          height: line.bottom - line.top,
+        },
+      })),
+      blocks: [...grouped.values()].map((line, blockIndex) => ({
+        blockIndex,
+        role:
+          blockIndex === 0 && line.words.join(" ").length < 160 ? "heading" : "paragraph",
+        text: line.words.join(" "),
+        boundingBox: {
+          x: line.left,
+          y: line.top,
+          width: line.right - line.left,
+          height: line.bottom - line.top,
+        },
+        lineIndices: [line.lineIndex],
+        metadata: {},
+      })),
     };
   }
 

@@ -49,4 +49,4 @@
 - TIFF
 - HEIC/HEIF
 
-PDF flow prefers `ocrmypdf` and falls back to page rasterization plus `tesseract`.
+PDF flow prefers `ocrmypdf` for scanned pages, reads pages that already have text with `pdftotext`, and falls back to page rasterization plus `tesseract`.

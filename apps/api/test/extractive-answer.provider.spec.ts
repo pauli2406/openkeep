@@ -110,6 +110,28 @@ describe("ExtractiveAnswerProvider", () => {
     expect(response.citations[1]?.documentId).toBe("22222222-2222-2222-2222-222222222222");
   });
 
+  it("does not group amounts that only share their last digits", async () => {
+    const invoice = (id: string, text: string, score: number) =>
+      makeResult({
+        documentId: `${id.repeat(8)}-${id.repeat(4)}-${id.repeat(4)}-${id.repeat(4)}-${id.repeat(12)}`,
+        title: `Invoice ${id}`,
+        matchedChunks: [{ chunkIndex: 0, text, score, pageFrom: 1, pageTo: 1 }],
+      });
+
+    const response = await provider.answer({
+      question: "What is the amount due?",
+      maxCitations: 3,
+      results: [
+        invoice("1", "Heating maintenance in spring, amount due EUR 9234.56.", 0.95),
+        invoice("2", "Roof repair after the storm, please pay EUR 1234.56.", 0.8),
+        invoice("3", "Second notice from the roofer about EUR 1,234.56.", 0.75),
+      ],
+    });
+
+    expect(response.answer).toContain("1234.56");
+    expect(response.answer).not.toContain("9234.56");
+  });
+
   it("breaks score ties by preferring narrower and earlier page spans", async () => {
     const response = await provider.answer({
       question: "Which clause mentions the cancellation deadline?",

@@ -82,6 +82,35 @@ Procedure:
 2. or use `POST /api/documents/reprocess/bulk`
 3. monitor queue depth and recent jobs
 
+## Repair Documents With Wrong Local OCR Text
+
+Earlier versions of the `local-ocr` provider stored the text `[OCR skipped on page(s) 1]`
+for PDF pages that already contained text. Such documents cannot be found by their content,
+and their metadata was extracted from the placeholder. The original files are unaffected.
+
+1. find the documents by searching for `"OCR skipped on page"` (with the quotes), or with SQL:
+
+   ```sql
+   SELECT id, title FROM documents WHERE full_text LIKE '%[OCR skipped on page(s)%';
+   ```
+
+2. reprocess them as described in [Reprocess Many Documents](#reprocess-many-documents)
+3. repeat the search; it should find nothing
+4. delete correspondents that were created from the placeholder, if there are any
+
+The same versions mixed up the lines of images and image-only fallbacks: the first lines of
+all text blocks became one line, then the second lines, and so on. To repair these documents,
+reprocess everything `local-ocr` read this way:
+
+```sql
+SELECT id, title FROM documents
+WHERE metadata->>'parseStrategy'
+  IN ('direct-image', 'tiff-to-png', 'heif-to-png', 'pdf-rasterized');
+```
+
+Reprocessing keeps manual overrides. It runs metadata extraction again, which costs tokens
+when a cloud AI provider is configured.
+
 ## Rebuild Embeddings
 
 Use when:
