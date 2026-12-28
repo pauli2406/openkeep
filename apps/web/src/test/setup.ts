@@ -49,9 +49,6 @@ if (typeof window !== "undefined") {
   });
 }
 
-// Now that localStorage is functional we can safely import api helpers.
-const { syncTokensFromStorage } = await import("@/lib/api");
-
 class ResizeObserverMock {
   observe() {}
   unobserve() {}
@@ -162,7 +159,6 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   localStorage.clear();
-  syncTokensFromStorage();
   window.history.replaceState({}, "", "/");
   vi.restoreAllMocks();
 });

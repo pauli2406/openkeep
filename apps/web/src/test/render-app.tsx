@@ -8,7 +8,6 @@ import {
   AuthProvider,
   type AuthState,
 } from "@/hooks/use-auth";
-import { syncTokensFromStorage } from "@/lib/api";
 import {
   ShellAccessoryProvider,
   type HostFileSaver,
@@ -43,8 +42,6 @@ function applyStoredTokens(accessToken: string | null, refreshToken: string | nu
   } else {
     localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
   }
-
-  syncTokensFromStorage();
 }
 
 function configureTestQueryClient(queryClient: QueryClient) {
