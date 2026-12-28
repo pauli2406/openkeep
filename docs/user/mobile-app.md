@@ -204,6 +204,26 @@ actions on a document.
 `Settings` -> `Appearance` offers light, dark and system. The choice is applied
 immediately and remembered. Density adjusts row heights for smaller screens.
 
+## App Lock
+
+`Settings` -> `This device` -> `App lock` makes OpenKeep ask for Face ID, Touch ID or the
+device passcode. Once it is on, the app asks:
+
+- when it opens, and
+- when it comes back after more than a minute in the background.
+
+A shorter trip, such as sharing a file out or answering a message, does not ask again.
+
+If Face ID does not recognise you, the device passcode works as a fallback. If you cancel, the
+lock screen stays up with an `Unlock` button. While the lock is on, the app switcher shows the
+OpenKeep logo instead of your documents.
+
+The lock is a setting of the phone, not of your account. It stays on when you sign out.
+
+Turning it on or off asks you to authenticate first. The switch is unavailable on a phone that
+has neither biometrics nor a passcode set up. If you remove the passcode later, the app opens
+without asking until a passcode is back.
+
 ## Related Documents
 
 - [Getting Started](./getting-started.md) for an orientation that applies here too

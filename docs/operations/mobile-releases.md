@@ -230,6 +230,10 @@ screenshots:
 - [ ] **`Settings` → `Offline verfügbar`**: no "cannot encrypt" notice, and the
       counters move after opening a document. See
       [Verifying the Offline Copy Is Encrypted](#verifying-the-offline-copy-is-encrypted).
+- [ ] **App lock**: turn it on in `Settings`, put the app away for over a minute, and
+      come back; open a sheet and lock again; check the app switcher shows the logo.
+      Face ID only exists on a device, and the simulator's enrolment menu is the
+      nearest substitute.
 - [ ] **Long text**: a document with a long title, and a correspondent with a long
       name. Native text measurement is not Chromium's.
 
