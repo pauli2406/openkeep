@@ -86,7 +86,7 @@ import {
 import { format } from "date-fns";
 
 export const Route = createFileRoute("/documents/$documentId")({
-  component: DocumentDetailPage,
+  component: DocumentDetailRoute,
 });
 
 // --- Types inferred from backend response shapes ---
@@ -407,8 +407,23 @@ const EMPTY_SELECT_VALUE = "__none__";
 
 // --- Component ---
 
-function DocumentDetailPage() {
+function DocumentDetailRoute() {
   const { documentId } = Route.useParams();
+  // Held outside the key: opening another document must not cancel a save that is on its way.
+  const requestSignal = useArchiveRequestScope();
+  // Edits, dialogs, the summary and the Q&A thread belong to one document.
+  return (
+    <DocumentDetailPage key={documentId} documentId={documentId} requestSignal={requestSignal} />
+  );
+}
+
+function DocumentDetailPage({
+  documentId,
+  requestSignal,
+}: {
+  documentId: string;
+  requestSignal: () => AbortSignal;
+}) {
   const location = useLocation();
   const citedPageMatch = /^page-(\d+)$/.exec(location.hash);
   const citedPage = citedPageMatch ? Number(citedPageMatch[1]) : undefined;
@@ -416,7 +431,6 @@ function DocumentDetailPage() {
   const offlineReadOnly = useOfflineReadOnly();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const requestSignal = useArchiveRequestScope();
   const hostFileSaver = useHostFileSaver();
   const copy = {
     loadDoc: t("documentDetail.loadDoc"),
@@ -607,7 +621,7 @@ function DocumentDetailPage() {
 
   useEffect(() => {
     if (citedPage) setPreviewPage(citedPage);
-  }, [documentId, citedPage]);
+  }, [citedPage]);
 
   // --- Mutations ---
 
@@ -800,7 +814,6 @@ function DocumentDetailPage() {
     if (!previous) {
       seededFrom.current = serverForm;
       setEditForm(serverForm);
-      setPreviewPage(citedPage ?? 1);
       return;
     }
     setEditForm((current) => {
@@ -821,13 +834,7 @@ function DocumentDetailPage() {
       return next;
     });
     seededFrom.current = serverForm;
-  }, [serverForm, citedPage]);
-
-  // A different document is a fresh start, dirty or not.
-  useEffect(() => {
-    seededFrom.current = null;
-    setPreviewPage(citedPage ?? 1);
-  }, [documentId, citedPage]);
+  }, [serverForm]);
 
   function saveEdits() {
     const body: Record<string, unknown> = {};
