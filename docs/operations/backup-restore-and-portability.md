@@ -67,7 +67,8 @@ removed. A merge import adds the snapshot to the archive and updates the entries
 Merge matches documents, files, tags, correspondents, and document types by id. It is meant
 for snapshots of the same archive. To move an archive to another instance, use `replace` on a
 new instance: every instance seeds its own document types, so merging into another instance
-is refused by the database and changes nothing.
+is answered with `409` and changes nothing. The same happens when an entry of the snapshot was
+deleted here and created again, because it then has a different id. The message names the entry.
 
 While an import runs, uploads and deletions are answered with `503`. A watch-folder scan leaves
 its files in place and reports them with the reason `will_be_retried`; the next scan after the
@@ -174,6 +175,9 @@ It is best used for:
 - controlled imports from external scanners or folders
 - staged inbound file processing
 - dry-run validation of a new ingestion source
+
+A scan moves files to `processed/` or `failed/` inside the watch folder and never replaces a
+file there. If the name is taken, the new file gets a number, such as `scan-2.pdf`.
 
 ## Migration Checklist
 

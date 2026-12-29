@@ -43,7 +43,7 @@ import {
 } from "@openkeep/types";
 import { createHash } from "crypto";
 import { lookup as lookupMimeType } from "mime-types";
-import { mkdir, readFile, readdir, rename } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
@@ -125,6 +125,7 @@ const ARCHIVE_TABLES = sql.raw(
 const TABLE_LOCK_ATTEMPTS = 100;
 const TABLE_LOCK_RETRY_MS = 100;
 const LOCK_NOT_AVAILABLE = "55P03";
+const UNIQUE_VIOLATION = "23505";
 
 @Injectable()
 export class ArchiveService {
@@ -252,17 +253,28 @@ export class ArchiveService {
     this.assertSnapshotConsistency(snapshot);
     const uploads = this.buildSnapshotUploadPlans(snapshot);
 
-    const warnings = await this.databaseService.db.transaction(async (tx) => {
-      await lockArchiveForImport(tx);
-      const replaced: ReplacedObject[] = [];
-      try {
-        await this.storeSnapshotObjects(uploads, replaced);
-        return await this.importRows(tx, snapshot, principal, mode);
-      } catch (error) {
-        await this.restoreReplacedObjects(replaced);
+    const warnings = await this.databaseService.db
+      .transaction(async (tx) => {
+        await lockArchiveForImport(tx);
+        const replaced: ReplacedObject[] = [];
+        try {
+          await this.storeSnapshotObjects(uploads, replaced);
+          return await this.importRows(tx, snapshot, principal, mode);
+        } catch (error) {
+          await this.restoreReplacedObjects(replaced);
+          throw error;
+        }
+      })
+      .catch((error: { code?: string; table?: string; detail?: string }) => {
+        if (mode === "merge" && error.code === UNIQUE_VIOLATION) {
+          throw new ConflictException(
+            "Nothing was imported. This archive already contains an entry of the snapshot under " +
+              `a different id: ${error.table}, ${error.detail} A merge only works with a snapshot ` +
+              "of the same archive. To move an archive, replace the content of a new instance.",
+          );
+        }
         throw error;
-      }
-    });
+      });
 
     await this.databaseService.db.insert(auditEvents).values({
       actorUserId: principal.userId,
@@ -642,7 +654,6 @@ export class ArchiveService {
           action: "imported",
           reason: "imported",
           destinationDirectory: "processed",
-          checksum,
           documentId: imported.id,
           mimeType,
           failureCode: null,
@@ -1570,7 +1581,6 @@ export class ArchiveService {
     mimeType: string | null;
     failureCode: WatchFolderScanItem["failureCode"];
     detail: string | null;
-    checksum?: string;
     documentId?: string;
   }): Promise<WatchFolderScanItem> {
     if (input.dryRun) {
@@ -1591,7 +1601,6 @@ export class ArchiveService {
       sourcePath: input.sourcePath,
       relativePath: input.relativePath,
       destinationDirectory: input.destinationDirectory,
-      checksum: input.checksum,
     });
 
     return {
@@ -1661,22 +1670,37 @@ export class ArchiveService {
     sourcePath: string;
     relativePath: string;
     destinationDirectory: "processed" | "failed";
-    checksum?: string;
   }): Promise<string> {
     const targetBase = join(input.configuredPath, input.destinationDirectory, input.relativePath);
-    let targetPath = targetBase;
+    const extension = extname(targetBase);
+    const stem = targetBase.slice(0, targetBase.length - extension.length);
+    await mkdir(dirname(targetBase), { recursive: true });
 
+    for (let copy = 1; ; copy += 1) {
+      const targetPath = copy === 1 ? targetBase : `${stem}-${copy}${extension}`;
+      if (!(await this.reserveFile(targetPath))) {
+        continue;
+      }
+      try {
+        await rename(input.sourcePath, targetPath);
+        return targetPath;
+      } catch (error) {
+        await rm(targetPath, { force: true });
+        throw error;
+      }
+    }
+  }
+
+  /** Creates the file only if the name is free. A plain rename would replace an existing file. */
+  private async reserveFile(path: string): Promise<boolean> {
     try {
-      await mkdir(dirname(targetPath), { recursive: true });
-      await rename(input.sourcePath, targetPath);
-      return targetPath;
-    } catch {
-      const extension = extname(targetBase);
-      const stem = targetBase.slice(0, targetBase.length - extension.length);
-      targetPath = `${stem}.${input.checksum?.slice(0, 8) ?? "moved"}${extension}`;
-      await mkdir(dirname(targetPath), { recursive: true });
-      await rename(input.sourcePath, targetPath);
-      return targetPath;
+      await (await open(path, "wx")).close();
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        return false;
+      }
+      throw error;
     }
   }
 
