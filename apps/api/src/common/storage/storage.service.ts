@@ -114,6 +114,18 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
     return result.Body;
   }
 
+  /** Null only when the object does not exist; every other failure throws. */
+  async openObject(key: string, abortSignal?: AbortSignal): Promise<Readable | null> {
+    try {
+      return ((await this.getObjectStream(key, abortSignal)) as Readable | undefined) ?? null;
+    } catch (error) {
+      if (error instanceof NoSuchKey) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async downloadToTempFile(key: string): Promise<string> {
     const stream = await this.getObjectStream(key);
     const tempDir = await mkdtemp(join(tmpdir(), "openkeep-"));
@@ -130,19 +142,14 @@ export class ObjectStorageService implements OnModuleInit, OnModuleDestroy {
   /** Null only when the object does not exist; every other failure throws. */
   async downloadToBuffer(key: string): Promise<Buffer | null> {
     const deadline = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
-    const stream = await this.getObjectStream(key, deadline).catch((error: unknown) => {
-      if (error instanceof NoSuchKey) {
-        return null;
-      }
-      throw error;
-    });
+    const stream = await this.openObject(key, deadline);
     if (!stream) {
       return null;
     }
 
     const chunks: Buffer[] = [];
     // The SDK's own signal only guarantees to cover the request, not the body.
-    for await (const chunk of addAbortSignal(deadline, stream as Readable)) {
+    for await (const chunk of addAbortSignal(deadline, stream)) {
       chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk));
     }
 
