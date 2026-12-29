@@ -241,6 +241,7 @@ async function refreshTokens(): Promise<void> {
   // Signed out or signed in afresh meanwhile: this answer is about a session
   // that no longer exists.
   if (getRefreshToken() !== presented) {
+    if (tokens) void revokeSession(tokens.refreshToken);
     return;
   }
 
@@ -252,6 +253,38 @@ async function refreshTokens(): Promise<void> {
     clearTokens();
     onAuthFailure?.();
   }
+}
+
+/** Best effort: signing out must work with the server unreachable. */
+async function revokeSession(refreshToken: string): Promise<void> {
+  try {
+    await fetchWithCurrentGlobal(toApiUrl("/api/auth/logout"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+      keepalive: true,
+    });
+  } catch {
+    // The session then ends when its refresh token expires.
+  }
+}
+
+/**
+ * Signs this browser out at once and then, as far as the server can be reached,
+ * revokes the session there, so that a copied refresh token dies with it.
+ */
+export function signOut() {
+  const refreshToken = getRefreshToken();
+  clearTokens();
+  if (!refreshToken) return;
+
+  // A refresh on its way still presents this token. Revoking it first would look
+  // like a replay to the API, which then ends the sessions on all devices.
+  withCrossTabLock(
+    REFRESH_LOCK_NAME,
+    () => true,
+    () => revokeSession(refreshToken),
+  ).catch(() => {});
 }
 
 function withBearerToken(init: RequestInit | undefined, token: string | null) {

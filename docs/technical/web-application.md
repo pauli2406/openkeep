@@ -112,6 +112,9 @@ use and answers a replayed one by revoking all sessions of the user, so
 - Only a 400, 401 or 403 ends the session. If the API is down or throttling, the
   tokens stay.
 - A request is repeated after a refresh only for the same user.
+- Signing out clears the tokens at once and then revokes the refresh session with
+  `POST /api/auth/logout`, as far as the server can be reached. It waits for a refresh
+  on its way, because revoking the token first would make that refresh look like a replay.
 
 `AuthProvider` listens for `storage` events. A sign-out in one tab signs out the
 others, and a different user signing in replaces the user and the query cache
