@@ -414,6 +414,44 @@ describe("settings smoke", () => {
     expect(screen.queryByText("None missing.")).not.toBeInTheDocument();
   });
 
+  it("lists only the files a dry run would reject as issues", async () => {
+    const planned = {
+      action: "planned" as const,
+      destinationPath: null,
+      documentId: null,
+      mimeType: "application/pdf",
+      failureCode: null,
+      detail: null,
+    };
+    server.use(
+      ...settingsHandlers(),
+      http.post(apiUrl("/api/archive/watch-folder/scan"), () =>
+        HttpResponse.json(
+          makeWatchFolderScanResponse({
+            dryRun: true,
+            items: [
+              { ...planned, path: "/in/new.pdf", reason: "would_import" },
+              { ...planned, path: "/in/known.pdf", reason: "would_skip_duplicate" },
+              {
+                ...planned,
+                path: "/in/tool.exe",
+                reason: "would_fail_unsupported",
+                failureCode: "mime_type_not_allowed",
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const { user } = renderAuthenticatedApp({ route: "/settings" });
+    await user.click(await screen.findByRole("button", { name: /scan watch folder/i }));
+
+    // Issues repeat a file that the results above already list.
+    expect(await screen.findAllByText("/in/tool.exe")).toHaveLength(2);
+    expect(screen.getAllByText("/in/new.pdf")).toHaveLength(1);
+    expect(screen.getAllByText("/in/known.pdf")).toHaveLength(1);
+  });
+
   it("saves language preference changes from settings", async () => {
     server.use(...settingsHandlers());
     const updatePreferences = vi.fn().mockResolvedValue(undefined);
