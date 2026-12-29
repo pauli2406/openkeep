@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common";
 import { AppConfigModule } from "./common/config/app-config.module";
 import { DatabaseModule } from "./common/db/database.module";
 import { MetricsModule } from "./common/metrics/metrics.module";
+import { WorkerMetricsPublisher } from "./common/metrics/worker-metrics.service";
 import { StorageModule } from "./common/storage/storage.module";
 import { EmailIngestModule } from "./email-ingest/email-ingest.module";
 import { EmailIngestWorker } from "./email-ingest/email-ingest.worker";
@@ -35,6 +36,12 @@ import { TaxonomiesModule } from "./taxonomies/taxonomies.module";
     // external monitor learns that this container is alive.
     HealthModule.forProcess("worker"),
   ],
-  providers: [ProcessingWorker, ExplorerWorker, NotificationsWorker, EmailIngestWorker],
+  providers: [
+    ProcessingWorker,
+    ExplorerWorker,
+    NotificationsWorker,
+    EmailIngestWorker,
+    WorkerMetricsPublisher,
+  ],
 })
 export class WorkerModule {}

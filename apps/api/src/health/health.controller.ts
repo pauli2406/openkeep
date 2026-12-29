@@ -7,6 +7,7 @@ import type { FastifyReply } from "fastify";
 import { AppConfigService } from "../common/config/app-config.service";
 import { DatabaseService } from "../common/db/database.service";
 import { MetricsService } from "../common/metrics/metrics.service";
+import { WorkerMetricsStore } from "../common/metrics/worker-metrics.service";
 import { DocumentsService } from "../documents/documents.service";
 import {
   DEADLINE_SCAN_QUEUE,
@@ -24,6 +25,7 @@ export class HealthController {
     @Inject(BossService) private readonly bossService: BossService,
     @Inject(DocumentsService) private readonly documentsService: DocumentsService,
     @Inject(MetricsService) private readonly metricsService: MetricsService,
+    @Inject(WorkerMetricsStore) private readonly workerMetricsStore: WorkerMetricsStore,
     @Inject(ReadinessService) private readonly readinessService: ReadinessService,
   ) {}
 
@@ -164,17 +166,18 @@ export class HealthController {
 
   @Get("metrics")
   async metrics(@Res() reply: FastifyReply) {
-    const [documentsPendingReview, documentsPendingReviewByReason, staleDocuments, processingQueueDepth, embeddingQueueDepth] = await Promise.all([
+    const [documentsPendingReview, documentsPendingReviewByReason, staleDocuments, processingQueueDepth, embeddingQueueDepth, workerMetrics] = await Promise.all([
       this.documentsService.countPendingReviewDocuments(),
       this.documentsService.countPendingReviewDocumentsByReason(),
       this.documentsService.countStaleEmbeddingDocuments(),
       this.bossService.getQueueDepth(DOCUMENT_PROCESSING_QUEUE),
       this.bossService.getQueueDepth(DOCUMENT_EMBEDDING_QUEUE),
+      this.workerMetricsStore.read(),
     ]);
 
     reply.header("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
     return reply.send(
-      this.metricsService.renderPrometheus({
+      this.metricsService.combinedWith(workerMetrics).renderPrometheus({
         documentsPendingReview,
         documentsPendingReviewByReason,
         staleDocuments,
