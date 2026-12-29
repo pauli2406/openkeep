@@ -202,8 +202,9 @@ Operational notes:
 
 - chat uses the configured `ACTIVE_CHAT_PROVIDER` first when set; the remaining
   configured providers stay available as failover candidates (order:
-  `openai` -> `gemini` -> `mistral`). The agentic extraction pipeline and
-  correspondent resolution derive from the same order instead of hardcoding their own.
+  `openai` -> `gemini` -> `mistral`). The agentic extraction pipeline,
+  correspondent resolution, and correspondent summaries and dossiers derive from the
+  same order instead of hardcoding their own.
 - semantic indexing is effectively off until `ACTIVE_EMBEDDING_PROVIDER` and the matching provider config are set
 - agentic document intelligence becomes available when at least one supported LLM provider is configured
 

@@ -1,4 +1,4 @@
-import { forwardRef, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { forwardRef, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type {
   CorrespondentInsightsResponse,
   CorrespondentSummaryStatus,
@@ -10,24 +10,18 @@ import type {
 import { correspondents } from "@openkeep/db";
 import { eq } from "drizzle-orm";
 
-import { AppConfigService } from "../common/config/app-config.service";
 import { DatabaseService } from "../common/db/database.service";
 import { DocumentsService } from "../documents/documents.service";
+import { LlmService } from "../processing/llm.service";
 import { CorrespondentIntelligenceService } from "./correspondent-intelligence.service";
-
-type SummaryProvider =
-  | { provider: "openai"; apiKey: string; model: string }
-  | { provider: "gemini"; apiKey: string; model: string };
 
 @Injectable()
 export class ExplorerService {
-  private readonly logger = new Logger(ExplorerService.name);
-
   constructor(
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
     @Inject(forwardRef(() => DocumentsService))
     private readonly documentsService: DocumentsService,
-    @Inject(AppConfigService) private readonly configService: AppConfigService,
+    @Inject(LlmService) private readonly llmService: LlmService,
     @Inject(forwardRef(() => CorrespondentIntelligenceService))
     private readonly correspondentIntelligenceService: CorrespondentIntelligenceService,
   ) {}
@@ -487,8 +481,7 @@ export class ExplorerService {
       return;
     }
 
-    const provider = this.getSummaryProvider();
-    if (!provider) {
+    if (!this.llmService.isConfigured()) {
       return;
     }
 
@@ -522,7 +515,18 @@ export class ExplorerService {
     }
 
     const prompt = buildCorrespondentSummaryPrompt(correspondent.name, context.rows);
-    const summary = await this.generateSummary(provider, prompt);
+    const completion = await this.llmService.completeWithFallback({
+      temperature: 0.2,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You summarize personal document correspondents. Return 2 concise sentences, grounded only in the provided metadata and excerpts.",
+        },
+        { role: "user", content: prompt },
+      ],
+    });
+    const summary = normalizeSummary(completion.text);
     if (!summary) {
       return;
     }
@@ -544,14 +548,14 @@ export class ExplorerService {
     },
     latestActivityAt: Date | null,
   ): Promise<{ status: CorrespondentSummaryStatus; summary: string | null }> {
-    const provider = this.getSummaryProvider();
+    const configured = this.llmService.isConfigured();
     const hasSummary = Boolean(correspondent.summary?.trim());
     const isStale =
       !correspondent.summaryGeneratedAt ||
       (latestActivityAt !== null && correspondent.summaryGeneratedAt < latestActivityAt);
 
     if (hasSummary) {
-      if (isStale && provider) {
+      if (isStale && configured) {
         await this.correspondentIntelligenceService.enqueueRefresh(correspondent.id);
       }
       return {
@@ -560,7 +564,7 @@ export class ExplorerService {
       };
     }
 
-    if (!provider) {
+    if (!configured) {
       return {
         status: "unavailable",
         summary: null,
@@ -572,118 +576,6 @@ export class ExplorerService {
       status: "pending",
       summary: null,
     };
-  }
-
-  private getSummaryProvider(): SummaryProvider | null {
-    const openAiKey = this.configService.get("OPENAI_API_KEY");
-    if (openAiKey) {
-      return {
-        provider: "openai",
-        apiKey: openAiKey,
-        model: this.configService.get("OPENAI_MODEL"),
-      };
-    }
-
-    const geminiKey = this.configService.get("GEMINI_API_KEY");
-    if (geminiKey) {
-      return {
-        provider: "gemini",
-        apiKey: geminiKey,
-        model: this.configService.get("GEMINI_MODEL"),
-      };
-    }
-
-    return null;
-  }
-
-  private async generateSummary(
-    provider: SummaryProvider,
-    prompt: string,
-  ): Promise<string | null> {
-    if (provider.provider === "openai") {
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${provider.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: provider.model,
-          temperature: 0.2,
-          messages: [
-            {
-              role: "system",
-              content:
-                "You summarize personal document correspondents. Return 2 concise sentences, grounded only in the provided metadata and excerpts.",
-            },
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        this.logger.warn(`OpenAI summary request failed with status ${response.status}`);
-        return null;
-      }
-
-      const body = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-      };
-      const content = body.choices?.[0]?.message?.content;
-      if (typeof content === "string") {
-        return normalizeSummary(content);
-      }
-
-      if (Array.isArray(content)) {
-        return normalizeSummary(
-          content
-            .map((item) => (typeof item?.text === "string" ? item.text : ""))
-            .join(" "),
-        );
-      }
-
-      return null;
-    }
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${provider.model}:generateContent?key=${provider.apiKey}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          generationConfig: {
-            temperature: 0.2,
-          },
-          contents: [
-            {
-              parts: [{ text: prompt }],
-            },
-          ],
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      this.logger.warn(`Gemini summary request failed with status ${response.status}`);
-      return null;
-    }
-
-    const body = (await response.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{ text?: string }>;
-        };
-      }>;
-    };
-    const text = body.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text ?? "")
-      .join(" ");
-    return normalizeSummary(text ?? null);
   }
 
   private async resolveCategoryName(categoryId: string | null): Promise<string | null> {
