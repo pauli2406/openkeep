@@ -63,7 +63,9 @@ import { DatabaseService, type DatabaseTransaction } from "../common/db/database
 import { MetricsService } from "../common/metrics/metrics.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
 import { CorrespondentIntelligenceService } from "../explorer/correspondent-intelligence.service";
+import { BossService } from "../processing/boss.service";
 import { annotateCitationUsage, buildCitationQuote } from "../processing/citation-usage.util";
+import { DOCUMENT_PROCESSING_QUEUE } from "../processing/constants";
 import { padEmbedding, serializeHalfVector } from "../processing/embedding.util";
 import { LlmAnswerProvider } from "../processing/llm-answer.provider";
 import { LlmService } from "../processing/llm.service";
@@ -77,6 +79,8 @@ import {
 import { rankHybridResults } from "../search/semantic-ranking.util";
 
 interface UploadDocumentInput {
+  /** Makes the upload repeatable: a second one with the same id finishes the first. */
+  id?: string;
   principal: AuthenticatedPrincipal;
   buffer: Buffer;
   filename: string;
@@ -162,6 +166,7 @@ export class DocumentsService {
     @Inject(ObjectStorageService) private readonly storageService: ObjectStorageService,
     @Inject(forwardRef(() => ProcessingService))
     private readonly processingService: ProcessingService,
+    @Inject(BossService) private readonly bossService: BossService,
     @Inject(MetricsService) private readonly metricsService: MetricsService,
     @Inject(forwardRef(() => CorrespondentIntelligenceService))
     private readonly correspondentIntelligenceService: CorrespondentIntelligenceService,
@@ -172,6 +177,10 @@ export class DocumentsService {
   async uploadDocument(input: UploadDocumentInput): Promise<UploadDocumentResponse> {
     if (input.buffer.length === 0) {
       throw new BadRequestException("Uploaded file is empty");
+    }
+
+    if (input.id && (await this.resumeUpload(input.id))) {
+      return { ...(await this.getDocument(input.id)), duplicateOf: null };
     }
 
     const checksum = this.computeChecksum(input.buffer);
@@ -214,6 +223,7 @@ export class DocumentsService {
       const [created] = await tx
         .insert(documents)
         .values({
+          id: input.id,
           ownerUserId: input.principal.userId,
           fileId: fileRecord.id,
           title,
@@ -248,6 +258,22 @@ export class DocumentsService {
           }
         : null,
     };
+  }
+
+  /** False if no document has this id yet. */
+  private async resumeUpload(documentId: string): Promise<boolean> {
+    const [existing] = await this.databaseService.db
+      .select({ status: documents.status })
+      .from(documents)
+      .where(eq(documents.id, documentId))
+      .limit(1);
+    if (
+      existing?.status === "pending" &&
+      !(await this.bossService.hasActiveJobForDocument(DOCUMENT_PROCESSING_QUEUE, documentId))
+    ) {
+      await this.processingService.enqueueDocumentProcessing(documentId, false);
+    }
+    return existing !== undefined;
   }
 
   async listDocuments(

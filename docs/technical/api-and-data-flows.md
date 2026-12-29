@@ -246,7 +246,9 @@ A scheduled pg-boss job (`email.ingest`) polls the IMAP mailbox and hands
 supported attachments to the regular upload path (checksum dedup, review
 routing, audit, `source: "email"`). Idempotency is a ledger: every message is
 recorded once by RFC 5322 Message-ID with its outcome; `\Seen` flags are a
-filter, not the truth. The guard enforces the sender allowlist and decides by
+filter, not the truth. A message that fails halfway is retried on the next
+poll. The id of each document is derived from the message and the attachment,
+so the retry only adds what is missing. The guard enforces the sender allowlist and decides by
 magic bytes, not the declared Content-Type — a renamed executable is rejected
 with a reason in the capped rejection log. Imported documents carry
 `metadata.email` provenance (sender, received date, subject).

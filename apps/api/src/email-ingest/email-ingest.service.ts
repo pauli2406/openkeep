@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { appState, ingestedEmails, users } from "@openkeep/db";
+import { createHash } from "crypto";
 import { desc, eq, ne, sql } from "drizzle-orm";
 
 import type { AuthenticatedPrincipal } from "../auth/auth.types";
@@ -64,6 +65,25 @@ export function isSenderAllowed(from: string, allowlist: string[]): boolean {
   });
 }
 
+const ATTACHMENT_ID_NAMESPACE = Buffer.from("8e6a4c0b52f94d3e9d1c7b0a35e2f861", "hex");
+
+/**
+ * The id of the document an attachment becomes (UUID version 5). A message that
+ * is retried after a failure thereby finds the documents it already created.
+ * The bytes are part of it, so a shifted position cannot hide an attachment.
+ */
+export function attachmentDocumentId(messageId: string, index: number, content: Buffer): string {
+  const checksum = createHash("sha256").update(content).digest("hex");
+  const bytes = createHash("sha1")
+    .update(ATTACHMENT_ID_NAMESPACE)
+    .update(JSON.stringify([messageId, index, checksum]))
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return bytes.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
 export interface EmailIngestSummary {
   imported: number;
   skipped: number;
@@ -107,9 +127,9 @@ export class EmailIngestService {
    * and record every message once by Message-ID.
    *
    * Crash ordering: the record is written before the message is flagged, and
-   * the unique Message-ID index makes the record insert idempotent. A crash
-   * between upload and record means the next poll uploads again, which creates
-   * a second document on the same shared file.
+   * the unique Message-ID index makes the record insert idempotent. After a
+   * failure or crash before the record, the next poll goes through the message
+   * again and only adds the attachments that are still missing.
    */
   async pollOnce(clientOverride?: MailboxClient): Promise<EmailIngestSummary> {
     if (!clientOverride && !this.configured) {
@@ -252,8 +272,9 @@ export class EmailIngestService {
     }
 
     const documentIds: string[] = [];
-    for (const attachment of supported) {
+    for (const [index, attachment] of supported.entries()) {
       const uploaded = await this.documentsService.uploadDocument({
+        id: attachmentDocumentId(message.messageId, index, attachment.content),
         principal,
         buffer: attachment.content,
         filename: attachment.filename,
