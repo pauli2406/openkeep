@@ -755,17 +755,22 @@ function ReviewPage() {
     isBulkEligible(item, bulkThreshold),
   ).length;
 
-  const fieldConfidence: Record<string, number> =
-    (
-      selected?.metadata as {
-        intelligence?: { extraction?: { fieldConfidence?: Record<string, number> } };
-      }
-    )?.intelligence?.extraction?.fieldConfidence ?? {};
+  const intelligence = selected?.metadata.intelligence;
+  const extracted = intelligence?.extraction?.fieldConfidence ?? {};
+  const fieldConfidence: Partial<Record<FieldKey, number | null>> = {
+    ...extracted,
+    correspondentId:
+      intelligence?.correspondentResolution?.confidence ??
+      extracted.correspondentName ??
+      // Older records.
+      extracted.correspondent,
+    documentTypeId: intelligence?.routing?.confidence,
+  };
 
   /** Amber when the value is missing or its extraction confidence is low. */
   function attention(key: FieldKey, value: string): "missing" | "low" | null {
     if (!value || value === EMPTY_VALUE) return "missing";
-    const confidence = fieldConfidence[key.replace(/Id$/, "")];
+    const confidence = fieldConfidence[key];
     if (confidence != null && confidence < 0.7) return "low";
     return null;
   }

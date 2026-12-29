@@ -158,6 +158,40 @@ describe("review smoke", () => {
       ]);
     });
   });
+
+  it("shows how sure the type and correspondent are", async () => {
+    server.use(
+      http.get(apiUrl("/api/documents/review"), () =>
+        HttpResponse.json(
+          makeSearchDocumentsResponse([
+            makeDocument({
+              reviewStatus: "pending",
+              reviewReasons: ["classification_ambiguous"],
+              metadata: {
+                intelligence: {
+                  routing: { documentType: "invoice", confidence: 0.4 },
+                  correspondentResolution: { resolvedName: "Acme Corp", confidence: 0.95 },
+                  extraction: {
+                    fields: {},
+                    fieldConfidence: { correspondentName: 0.3, amount: 0.5 },
+                    fieldProvenance: {},
+                  },
+                },
+              },
+            }),
+          ]),
+        ),
+      ),
+    );
+
+    renderAuthenticatedApp({ route: "/review" });
+
+    expect(await screen.findByLabelText("Document type")).toHaveAccessibleDescription(
+      "low confidence",
+    );
+    expect(screen.getByLabelText("Correspondent")).toHaveAccessibleDescription("confident");
+    expect(screen.getByLabelText("Amount")).toHaveAccessibleDescription("low confidence");
+  });
 });
 
 /** Common MSW handlers for the settings page */
