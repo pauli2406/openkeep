@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { AppConfigService } from "../common/config/app-config.service";
-import { assertEmbeddings } from "./embedding.util";
+import { assertEmbeddings, embeddingTimeoutMs } from "./embedding.util";
+import { fetchWithTimeout } from "./http.util";
 import type { EmbeddingProvider, EmbeddingRequest, EmbeddingResponse } from "./provider.types";
 
 @Injectable()
@@ -28,18 +29,22 @@ export class VoyageEmbeddingProvider implements EmbeddingProvider {
       throw new Error("Voyage embedding configuration is incomplete");
     }
 
-    const response = await fetch(`${this.configService.get("VOYAGE_API_BASE_URL")}/embeddings`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+    const response = await fetchWithTimeout(
+      `${this.configService.get("VOYAGE_API_BASE_URL")}/embeddings`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          input: input.texts,
+          input_type: input.inputType === "query" ? "query" : "document",
+        }),
       },
-      body: JSON.stringify({
-        model,
-        input: input.texts,
-        input_type: input.inputType === "query" ? "query" : "document",
-      }),
-    });
+      embeddingTimeoutMs(this.configService, input.inputType),
+    );
 
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");

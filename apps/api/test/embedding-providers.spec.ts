@@ -5,10 +5,10 @@ import { MistralEmbeddingProvider } from "../src/processing/mistral-embedding.pr
 import { OpenAiEmbeddingProvider } from "../src/processing/openai-embedding.provider";
 import { VoyageEmbeddingProvider } from "../src/processing/voyage-embedding.provider";
 
-const createConfigService = (values: Record<string, string | undefined>) =>
+const createConfigService = (values: Record<string, string | number | undefined>) =>
   ({
     get(key: string) {
-      return values[key];
+      return { LLM_TIMEOUT_SECONDS: 45, PARSE_PROVIDER_TIMEOUT_SECONDS: 120, ...values }[key];
     },
   }) as any;
 
@@ -16,6 +16,38 @@ describe("Embedding providers", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each([
+    ["OpenAI", OpenAiEmbeddingProvider],
+    ["Gemini", GeminiEmbeddingProvider],
+    ["Voyage", VoyageEmbeddingProvider],
+    ["Mistral", MistralEmbeddingProvider],
+  ])("stops waiting for a stalled %s endpoint", async (_name, Provider) => {
+    vi.spyOn(global, "fetch").mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+        }),
+    );
+    const provider = new Provider(
+      createConfigService({
+        OPENAI_API_KEY: "test",
+        OPENAI_EMBEDDING_MODEL: "test",
+        GEMINI_API_KEY: "test",
+        GEMINI_EMBEDDING_MODEL: "test",
+        VOYAGE_API_KEY: "test",
+        VOYAGE_EMBEDDING_MODEL: "test",
+        MISTRAL_API_KEY: "test",
+        MISTRAL_EMBEDDING_MODEL: "test",
+        LLM_TIMEOUT_SECONDS: 0.01,
+        PARSE_PROVIDER_TIMEOUT_SECONDS: 0.02,
+      }),
+    );
+
+    for (const inputType of ["query", "document"] as const) {
+      await expect(provider.embed({ texts: ["invoice"], inputType })).rejects.toThrow(/timeout/i);
+    }
+  }, 2_000);
 
   it("maps OpenAI embeddings into the normalized result", async () => {
     vi.spyOn(global, "fetch").mockResolvedValue(

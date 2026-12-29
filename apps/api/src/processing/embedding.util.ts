@@ -1,3 +1,6 @@
+import type { AppConfigService } from "../common/config/app-config.service";
+import type { EmbeddingRequest } from "./provider.types";
+
 export const STORED_EMBEDDING_DIMENSIONS = 3072;
 
 export const padEmbedding = (embedding: number[]): number[] => {
@@ -39,3 +42,12 @@ export const assertEmbeddings = (
 
   return { dimensions, embeddings };
 };
+
+/** A search waits for its query's embedding; a document's chunks are embedded in the background. */
+export const embeddingTimeoutMs = (
+  configService: AppConfigService,
+  inputType: EmbeddingRequest["inputType"],
+): number =>
+  configService.get(
+    inputType === "query" ? "LLM_TIMEOUT_SECONDS" : "PARSE_PROVIDER_TIMEOUT_SECONDS",
+  ) * 1000;
