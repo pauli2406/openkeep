@@ -116,6 +116,7 @@ export function DesktopImportHost({
       await bridge.imports.assign({ batchId: unassigned.id, profileId });
       if (profileId === activeProfile.id) {
         setUnassigned(null);
+        setBusyProfileId(undefined);
         await refresh();
         return;
       }
