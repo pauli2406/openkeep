@@ -84,6 +84,9 @@ Tick one or more rows to open the action bar, which offers:
 
 Deleting an entry removes the label, not the documents.
 
+After you merge a correspondent, new documents that carry its old name are filed under the
+entry you merged it into.
+
 If an action fails, the reason is shown above the list.
 
 Use this to keep the archive consistent when AI-generated labels drift or duplicate.
@@ -118,7 +121,8 @@ connected and reads from those copies when the archive is unreachable. See
 
 The server records every deadline that enters a warning window — approaching
 (default seven days ahead), due today, and overdue — exactly once, and
-completing a task or moving its date clears pending reminders. Two delivery
+completing a task or moving its date clears pending reminders. If you reopen the
+task, they come back. Two delivery
 channels exist, both opt-in:
 
 - **Email digest**: one email per day listing overdue, due-today, and upcoming

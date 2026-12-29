@@ -3060,6 +3060,34 @@ export class DocumentsService {
     };
   }
 
+  private async lockForBulkChange(tx: DatabaseTransaction, documentIds: string[]) {
+    return tx
+      .select({ id: documents.id, metadata: documents.metadata })
+      .from(documents)
+      .where(inArray(documents.id, documentIds))
+      .orderBy(asc(documents.id))
+      .for("update");
+  }
+
+  /** Locks the changed fields, so that reprocessing keeps them. */
+  private async saveManualChange(
+    tx: DatabaseTransaction,
+    row: { id: string; metadata: DocumentMetadata },
+    change: UpdateDocumentInput,
+    userId: string,
+  ): Promise<void> {
+    await tx
+      .update(documents)
+      .set({
+        metadata: this.withManualMetadata(
+          row.metadata,
+          this.buildManualOverrides(row.metadata.manual, change, userId),
+        ),
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, row.id));
+  }
+
   async bulkTagDocuments(
     principal: AuthenticatedPrincipal,
     input: BulkTagDocumentsRequest,
@@ -3079,21 +3107,37 @@ export class DocumentsService {
     );
 
     if (owned.length > 0) {
-      if (input.action === "add") {
-        await this.databaseService.db
-          .insert(documentTagLinks)
-          .values(owned.map((documentId) => ({ documentId, tagId: input.tagId })))
-          .onConflictDoNothing();
-      } else {
-        await this.databaseService.db
-          .delete(documentTagLinks)
-          .where(
-            and(
-              inArray(documentTagLinks.documentId, owned),
-              eq(documentTagLinks.tagId, input.tagId),
-            ),
-          );
-      }
+      await this.databaseService.db.transaction(async (tx) => {
+        const rows = await this.lockForBulkChange(tx, owned);
+        let changed = new Set(owned);
+        if (input.action === "add") {
+          await tx
+            .insert(documentTagLinks)
+            .values(owned.map((documentId) => ({ documentId, tagId: input.tagId })))
+            .onConflictDoNothing();
+        } else {
+          const removed = await tx
+            .delete(documentTagLinks)
+            .where(
+              and(
+                inArray(documentTagLinks.documentId, owned),
+                eq(documentTagLinks.tagId, input.tagId),
+              ),
+            )
+            .returning({ documentId: documentTagLinks.documentId });
+          // A document that never had the tag was not corrected.
+          changed = new Set(removed.map((link) => link.documentId));
+        }
+
+        const links = await tx
+          .select()
+          .from(documentTagLinks)
+          .where(inArray(documentTagLinks.documentId, owned));
+        for (const row of rows.filter(({ id }) => changed.has(id))) {
+          const tagIds = links.filter((link) => link.documentId === row.id).map((link) => link.tagId);
+          await this.saveManualChange(tx, row, { tagIds }, principal.userId);
+        }
+      });
 
       await this.databaseService.db.insert(auditEvents).values(
         owned.map((documentId) => ({
@@ -3132,10 +3176,21 @@ export class DocumentsService {
     );
 
     if (owned.length > 0) {
-      await this.databaseService.db
-        .update(documents)
-        .set({ documentTypeId: input.documentTypeId, updatedAt: new Date() })
-        .where(inArray(documents.id, owned));
+      await this.databaseService.db.transaction(async (tx) => {
+        const rows = await this.lockForBulkChange(tx, owned);
+        await tx
+          .update(documents)
+          .set({ documentTypeId: input.documentTypeId })
+          .where(inArray(documents.id, owned));
+        for (const row of rows) {
+          await this.saveManualChange(
+            tx,
+            row,
+            { documentTypeId: input.documentTypeId },
+            principal.userId,
+          );
+        }
+      });
 
       await this.databaseService.db.insert(auditEvents).values(
         owned.map((documentId) => ({

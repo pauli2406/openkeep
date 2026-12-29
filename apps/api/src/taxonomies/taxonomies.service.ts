@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   forwardRef,
   Inject,
   Injectable,
@@ -8,6 +9,7 @@ import {
 import {
   categories,
   auditEvents,
+  correspondentAliases,
   correspondents,
   documentTagLinks,
   documentTypes,
@@ -29,16 +31,18 @@ import type {
   UpdateDocumentTypeInput,
   UpdateTagInput,
 } from "@openkeep/types";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import slugify from "slugify";
 
 import type { AuthenticatedPrincipal } from "../auth/auth.types";
-import { DatabaseService } from "../common/db/database.service";
+import { DatabaseService, type DatabaseTransaction } from "../common/db/database.service";
 import { CategoryAssignmentService } from "./category-assignment.service";
 import { categorySlug } from "./default-categories";
 import { DocumentTypePolicyService } from "../processing/document-type-policy.service";
 import { normalizeCorrespondentName, tagSlug } from "../processing/normalization.util";
 import { CorrespondentIntelligenceService } from "../explorer/correspondent-intelligence.service";
+
+const SLUG_ATTEMPTS = 25;
 
 @Injectable()
 export class TaxonomiesService {
@@ -96,7 +100,10 @@ export class TaxonomiesService {
 
   async deleteTag(id: string, principal: AuthenticatedPrincipal): Promise<{ deleted: true }> {
     await this.requireTag(id);
-    await this.databaseService.db.delete(tags).where(eq(tags.id, id));
+    await this.databaseService.db.transaction(async (tx) => {
+      await this.replaceLockedTag(tx, id, null);
+      await tx.delete(tags).where(eq(tags.id, id));
+    });
     await this.recordAudit(principal.userId, "taxonomy.tag_deleted", {
       tagId: id,
     });
@@ -129,6 +136,7 @@ export class TaxonomiesService {
           tagId: input.targetId,
         })
         .where(eq(documentTagLinks.tagId, sourceId));
+      await this.replaceLockedTag(tx, sourceId, input.targetId);
       await tx.delete(tags).where(eq(tags.id, sourceId));
     });
 
@@ -238,8 +246,7 @@ export class TaxonomiesService {
     principal: AuthenticatedPrincipal,
   ): Promise<Correspondent> {
     const trimmedName = input.name.trim();
-    const normalizedName =
-      normalizeCorrespondentName(trimmedName) ?? trimmedName.toLowerCase().replace(/\s+/g, " ");
+    const normalizedName = this.normalizedCorrespondentName(trimmedName);
     const [existing] = await this.databaseService.db
       .select()
       .from(correspondents)
@@ -251,7 +258,7 @@ export class TaxonomiesService {
     }
 
     let created: Correspondent | undefined;
-    for (let attempt = 0; attempt < 25; attempt += 1) {
+    for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt += 1) {
       try {
         [created] = await this.databaseService.db
           .insert(correspondents)
@@ -296,12 +303,10 @@ export class TaxonomiesService {
     input: UpdateCorrespondentInput,
     principal: AuthenticatedPrincipal,
   ): Promise<Correspondent> {
-    await this.requireCorrespondent(id);
-    const [updated] = await this.databaseService.db
-      .update(correspondents)
-      .set(this.toCorrespondentInsert(input.name))
-      .where(eq(correspondents.id, id))
-      .returning();
+    const current = await this.requireCorrespondent(id);
+    const name = input.name.trim();
+    const updated =
+      name === current.name ? current : await this.renameCorrespondent(id, name);
 
     if (input.categoryId !== undefined) {
       await this.categoryAssignmentService.setManualCategory(id, input.categoryId);
@@ -309,10 +314,40 @@ export class TaxonomiesService {
 
     await this.recordAudit(principal.userId, "taxonomy.correspondent_updated", {
       correspondentId: id,
-      name: updated!.name,
+      name: updated.name,
       ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
     });
-    return updated!;
+    return updated;
+  }
+
+  private async renameCorrespondent(id: string, name: string): Promise<Correspondent> {
+    const normalizedName = this.normalizedCorrespondentName(name);
+    const [taken] = await this.databaseService.db
+      .select({ name: correspondents.name })
+      .from(correspondents)
+      .where(and(eq(correspondents.normalizedName, normalizedName), ne(correspondents.id, id)))
+      .limit(1);
+    if (taken) {
+      throw new ConflictException(
+        `The correspondent "${taken.name}" already has this name. Merge the two instead.`,
+      );
+    }
+
+    for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt += 1) {
+      try {
+        const [renamed] = await this.databaseService.db
+          .update(correspondents)
+          .set({ name, normalizedName, slug: this.buildUniqueSlugCandidate(name, attempt) })
+          .where(eq(correspondents.id, id))
+          .returning();
+        return renamed!;
+      } catch (error) {
+        if (!this.isUniqueViolation(error)) {
+          throw error;
+        }
+      }
+    }
+    throw new ConflictException("Too many correspondents have names like this one. Choose a different name.");
   }
 
   async deleteCorrespondent(
@@ -320,7 +355,10 @@ export class TaxonomiesService {
     principal: AuthenticatedPrincipal,
   ): Promise<{ deleted: true }> {
     await this.requireCorrespondent(id);
-    await this.databaseService.db.delete(correspondents).where(eq(correspondents.id, id));
+    await this.databaseService.db.transaction(async (tx) => {
+      await this.unlockDeleted(tx, "correspondentId", id);
+      await tx.delete(correspondents).where(eq(correspondents.id, id));
+    });
     await this.recordAudit(principal.userId, "taxonomy.correspondent_deleted", {
       correspondentId: id,
     });
@@ -337,7 +375,7 @@ export class TaxonomiesService {
     }
 
     const target = await this.requireCorrespondent(input.targetId);
-    await this.requireCorrespondent(sourceId);
+    const source = await this.requireCorrespondent(sourceId);
 
     await this.databaseService.db.transaction(async (tx) => {
       await tx
@@ -346,6 +384,8 @@ export class TaxonomiesService {
           correspondentId: input.targetId,
         })
         .where(eq(documents.correspondentId, sourceId));
+      await this.replaceLockedId(tx, "correspondentId", sourceId, input.targetId);
+      await this.moveCorrespondentNames(tx, source, input.targetId);
       await tx.delete(correspondents).where(eq(correspondents.id, sourceId));
     });
 
@@ -415,7 +455,10 @@ export class TaxonomiesService {
     principal: AuthenticatedPrincipal,
   ): Promise<{ deleted: true }> {
     await this.requireDocumentType(id);
-    await this.databaseService.db.delete(documentTypes).where(eq(documentTypes.id, id));
+    await this.databaseService.db.transaction(async (tx) => {
+      await this.unlockDeleted(tx, "documentTypeId", id);
+      await tx.delete(documentTypes).where(eq(documentTypes.id, id));
+    });
     this.documentTypePolicyService.invalidateCache();
     await this.recordAudit(principal.userId, "taxonomy.document_type_deleted", {
       documentTypeId: id,
@@ -442,6 +485,7 @@ export class TaxonomiesService {
           documentTypeId: input.targetId,
         })
         .where(eq(documents.documentTypeId, sourceId));
+      await this.replaceLockedId(tx, "documentTypeId", sourceId, input.targetId);
       await tx.delete(documentTypes).where(eq(documentTypes.id, sourceId));
     });
 
@@ -452,6 +496,80 @@ export class TaxonomiesService {
       targetId: input.targetId,
     });
     return target;
+  }
+
+  /** New documents that carry one of the source's names must resolve to the target. */
+  private async moveCorrespondentNames(
+    tx: DatabaseTransaction,
+    source: Correspondent,
+    targetId: string,
+  ): Promise<void> {
+    await tx
+      .update(correspondentAliases)
+      .set({ correspondentId: targetId, updatedAt: new Date() })
+      .where(eq(correspondentAliases.correspondentId, source.id));
+
+    const name = {
+      correspondentId: targetId,
+      alias: source.name,
+      source: "merge",
+      confidence: null,
+      updatedAt: new Date(),
+    };
+    await tx
+      .insert(correspondentAliases)
+      .values({ ...name, normalizedAlias: this.normalizedCorrespondentName(source.name) })
+      .onConflictDoUpdate({ target: correspondentAliases.normalizedAlias, set: name });
+  }
+
+  /**
+   * Manual corrections lock ids inside `metadata.manual`, where no foreign key
+   * follows them. Reprocessing writes a locked id back, so an id that no longer
+   * exists would fail every later run of the document.
+   */
+  private async replaceLockedId(
+    tx: DatabaseTransaction,
+    field: "correspondentId" | "documentTypeId",
+    sourceId: string,
+    targetId: string,
+  ): Promise<void> {
+    await tx.execute(sql`
+      UPDATE documents
+      SET metadata = jsonb_set(
+        metadata, ARRAY['manual', 'values', ${field}::text], to_jsonb(${targetId}::text))
+      WHERE metadata -> 'manual' -> 'values' ->> ${field}::text = ${sourceId}
+    `);
+  }
+
+  private async unlockDeleted(
+    tx: DatabaseTransaction,
+    field: "correspondentId" | "documentTypeId",
+    id: string,
+  ): Promise<void> {
+    await tx.execute(sql`
+      UPDATE documents
+      SET metadata = jsonb_set(
+        metadata #- ARRAY['manual', 'values', ${field}::text],
+        '{manual,lockedFields}',
+        (metadata #> '{manual,lockedFields}') - ${field}::text)
+      WHERE metadata -> 'manual' -> 'values' ->> ${field}::text = ${id}
+    `);
+  }
+
+  private async replaceLockedTag(
+    tx: DatabaseTransaction,
+    sourceId: string,
+    targetId: string | null,
+  ): Promise<void> {
+    const remaining = sql`(metadata #> '{manual,values,tagIds}') - ${sourceId}::text`;
+    const tagIds = targetId
+      ? sql`${remaining} - ${targetId}::text || to_jsonb(${targetId}::text)`
+      : remaining;
+    await tx.execute(sql`
+      UPDATE documents
+      SET metadata = jsonb_set(metadata, '{manual,values,tagIds}', ${tagIds})
+      WHERE metadata #> '{manual,values,tagIds}' ? ${sourceId}::text
+    `);
   }
 
   private async requireTag(id: string): Promise<Tag> {
@@ -489,13 +607,8 @@ export class TaxonomiesService {
     return row;
   }
 
-  private toCorrespondentInsert(name: string) {
-    const trimmed = name.trim();
-    return {
-      name: trimmed,
-      slug: this.createSlug(trimmed),
-      normalizedName: normalizeCorrespondentName(trimmed) ?? trimmed.toLowerCase().replace(/\s+/g, " "),
-    };
+  private normalizedCorrespondentName(name: string): string {
+    return normalizeCorrespondentName(name) ?? name.toLowerCase().replace(/\s+/g, " ");
   }
 
   private createSlug(input: string): string {
