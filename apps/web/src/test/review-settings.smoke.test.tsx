@@ -567,6 +567,50 @@ describe("settings smoke", () => {
     });
   });
 
+  describe("bulk merge target", () => {
+    const tags = ["Bills", "Invoices", "Letters"].map((name) => ({
+      id: name.toLowerCase(),
+      name,
+      slug: name.toLowerCase(),
+    }));
+
+    async function pickInvoicesAsTarget() {
+      server.use(...settingsHandlers({ tags }));
+      const { user } = renderAuthenticatedApp({ route: "/settings/taxonomy" });
+      await user.click(await screen.findByRole("checkbox", { name: "Bills" }));
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Invoices" }));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Invoices");
+      return user;
+    }
+    const mergeButton = () => screen.getByRole("button", { name: "Merge into…" });
+
+    it("does not follow to another kind", async () => {
+      const user = await pickInvoicesAsTarget();
+      await user.click(screen.getByRole("tab", { name: "Correspondents" }));
+      await user.click(await screen.findByRole("checkbox", { name: "Acme Corp" }));
+      expect(mergeButton()).toBeDisabled();
+    });
+
+    it("is dropped once it is ticked itself", async () => {
+      const user = await pickInvoicesAsTarget();
+      expect(mergeButton()).toBeEnabled();
+      await user.click(screen.getByRole("checkbox", { name: "Invoices" }));
+      expect(mergeButton()).toBeDisabled();
+    });
+
+    it("stays visible when the filter does not match it", async () => {
+      const user = await pickInvoicesAsTarget();
+      await user.click(screen.getByRole("combobox"));
+      const options = await screen.findByRole("listbox");
+      await user.type(within(options).getByRole("textbox"), "lett");
+      expect(within(options).getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "Invoices",
+        "Letters",
+      ]);
+    });
+  });
+
   it("exports and displays the archive snapshot", async () => {
     server.use(
       ...settingsHandlers(),

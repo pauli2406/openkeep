@@ -108,6 +108,19 @@ type RowDialog =
 
 const ROW_HEIGHT = 44;
 
+/** The rows a merge Select offers. */
+function mergeTargetOptions(candidates: Row[], targetId: string, query: string): Row[] {
+  const needle = query.trim().toLowerCase();
+  return (
+    candidates
+      .filter((row) => row.id === targetId || row.name.toLowerCase().includes(needle))
+      // The selected target stays first, so the cap can never leave the Select
+      // blank while Merge still acts on it.
+      .sort((a, b) => Number(b.id === targetId) - Number(a.id === targetId))
+      .slice(0, 50)
+  );
+}
+
 /**
  * Client-side merge suggestions: case-insensitive matches, singular/plural
  * pairs and common-prefix pairs. The suggested target is the busier entry.
@@ -477,6 +490,8 @@ export function TaxonomyManagementSection() {
   const switchKind = (next: TaxonomyKind) => {
     setKind(next);
     setSelectedIds([]);
+    setBulkTargetId("");
+    setBulkTargetQuery("");
     setConfirmMergeId(null);
     setQuick("all");
     setFilter("");
@@ -518,32 +533,25 @@ export function TaxonomyManagementSection() {
 
   // From every row, not the visible ones: a filter must not hide a builtin from the check.
   const selectedRows = allRows.filter((row) => selectedIds.includes(row.id));
-  const bulkTargetNeedle = bulkTargetQuery.trim().toLowerCase();
-  const bulkTargetOptions = allRows
-    .filter(
-      (row) =>
-        !selectedIds.includes(row.id) &&
-        (bulkTargetNeedle === "" ||
-          row.name.toLowerCase().includes(bulkTargetNeedle)),
-    )
-    .slice(0, 50);
+  const bulkTargetCandidates = allRows.filter((row) => !selectedIds.includes(row.id));
+  // A target that was ticked or deleted since it was picked is no target any more.
+  const activeBulkTargetId = bulkTargetCandidates.some((row) => row.id === bulkTargetId)
+    ? bulkTargetId
+    : "";
+  const bulkTargetOptions = mergeTargetOptions(
+    bulkTargetCandidates,
+    activeBulkTargetId,
+    bulkTargetQuery,
+  );
   const busy =
     mergeMutation.isPending || deleteMutation.isPending || renameMutation.isPending;
 
   const dialogSourceId = rowDialog?.row.id ?? null;
-  const dialogTargetNeedle = dialogTargetQuery.trim().toLowerCase();
-  const dialogTargetOptions = allRows
-    .filter(
-      (row) =>
-        row.id !== dialogSourceId &&
-        (row.id === dialogTargetId ||
-          dialogTargetNeedle === "" ||
-          row.name.toLowerCase().includes(dialogTargetNeedle)),
-    )
-    // The selected target stays first, so the cap can never leave the Select
-    // blank while Merge still acts on it.
-    .sort((a, b) => Number(b.id === dialogTargetId) - Number(a.id === dialogTargetId))
-    .slice(0, 50);
+  const dialogTargetOptions = mergeTargetOptions(
+    allRows.filter((row) => row.id !== dialogSourceId),
+    dialogTargetId,
+    dialogTargetQuery,
+  );
 
   const sortIcon = (key: SortKey) =>
     sortKey === key ? (
@@ -659,7 +667,7 @@ export function TaxonomyManagementSection() {
               </span>
               {kind !== "categories" ? (
                 <>
-                  <Select value={bulkTargetId} onValueChange={setBulkTargetId}>
+                  <Select value={activeBulkTargetId} onValueChange={setBulkTargetId}>
                     <SelectTrigger size="sm" className="w-48 bg-background dark:bg-background">
                       <SelectValue placeholder={copy.bulkMerge} />
                     </SelectTrigger>
@@ -690,11 +698,14 @@ export function TaxonomyManagementSection() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!bulkTargetId || busy}
+                    disabled={!activeBulkTargetId || busy}
                     onClick={async () => {
                       for (const id of selectedIds) {
                         try {
-                          await mergeMutation.mutateAsync({ sourceId: id, targetId: bulkTargetId });
+                          await mergeMutation.mutateAsync({
+                            sourceId: id,
+                            targetId: activeBulkTargetId,
+                          });
                         } catch {
                           // The error shows under the bar; what merged already has
                           // left the selection, so a retry carries on from here.
@@ -752,7 +763,10 @@ export function TaxonomyManagementSection() {
                 size="sm"
                 variant="ghost"
                 className="ml-auto"
-                onClick={() => setSelectedIds([])}
+                onClick={() => {
+                  setSelectedIds([]);
+                  setBulkTargetId("");
+                }}
               >
                 <X />
                 {copy.clear}
