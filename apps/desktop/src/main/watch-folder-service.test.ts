@@ -356,7 +356,7 @@ describe("desktop watch folder service", () => {
     expect(harness.service.snapshot().folders[0]!.counts.imported).toBe(2);
   });
 
-  it("retries a transient failure and gives up on a permanent one", async () => {
+  it("retries a transient failure and notes it once", async () => {
     const harness = await createHarness({
       entries: { "invoice.pdf": { size: 120, mtimeMs: 10 } },
     });
@@ -372,7 +372,53 @@ describe("desktop watch folder service", () => {
     const retrying = harness.service.snapshot().folders[0]!;
     expect(retrying.history.filter((event) => event.outcome === "retrying")).toHaveLength(1);
 
+    harness.advance(5_000);
     await harness.settleAndScan();
+    expect(harness.service.snapshot().folders[0]!.counts.imported).toBe(1);
+  });
+
+  it("imports a waiting file after an outage of any length, with growing pauses", async () => {
+    const harness = await createHarness({
+      entries: { "invoice.pdf": { size: 120, mtimeMs: 10 } },
+    });
+    const outage = Array.from({ length: 12 }, () => ({
+      status: "retry" as const,
+      message: "The archive could not be reached.",
+    }));
+    harness.queueResults(...outage, {
+      status: "imported",
+      checksum: "sha-late",
+      documentId: "doc-sha-late",
+    });
+    await harness.service.add("/Users/keeper/Scans");
+    for (let poll = 0; poll < 24; poll += 1) {
+      harness.advance(5_000);
+      await harness.service.scan();
+    }
+    // Two minutes of polling every five seconds, but only a handful of uploads.
+    expect(harness.upload.mock.calls.length).toBeLessThan(7);
+    expect(harness.service.snapshot().folders[0]!.counts.failed).toBe(0);
+
+    for (let poll = 0; poll < 12; poll += 1) {
+      harness.advance(5 * 60_000);
+      await harness.service.scan();
+    }
+    const folder = harness.service.snapshot().folders[0]!;
+    expect(folder.counts).toMatchObject({ imported: 1, failed: 0 });
+    expect(folder.history.filter((event) => event.outcome === "retrying")).toHaveLength(1);
+  });
+
+  it("tries a waiting file at once after a reconnect", async () => {
+    const harness = await createHarness({
+      entries: { "invoice.pdf": { size: 120, mtimeMs: 10 } },
+    });
+    harness.queueResults({ status: "retry", message: "The archive could not be reached." });
+    await harness.service.add("/Users/keeper/Scans");
+    await harness.settleAndScan();
+    harness.disconnect();
+    await harness.service.scan();
+    harness.reconnect();
+    await harness.service.scan();
     expect(harness.service.snapshot().folders[0]!.counts.imported).toBe(1);
   });
 

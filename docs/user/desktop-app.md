@@ -356,7 +356,7 @@ readable, that folder is marked in the panel and the others keep working. It res
 by itself when the folder is available again. A file the archive rejects for good —
 the wrong format, or larger than 64 MiB — is reported as failed and not retried until
 its contents change; a temporary problem such as an unreachable server is retried
-automatically.
+automatically until it works, at first every few seconds and later every five minutes.
 
 The folder paths you choose stay on this computer. They are used only to read the
 files you selected and are never sent to the archive.

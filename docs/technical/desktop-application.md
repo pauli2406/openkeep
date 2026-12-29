@@ -490,8 +490,9 @@ and its history event share one write. An idle poll writes nothing.
 Failure handling distinguishes permanent from transient. A wrong format, an oversized
 file, or a 4xx other than 408/429 is recorded as failed and not retried until that
 file's size or modification time changes. An unreachable archive, a 5xx, a throttle,
-or a still-locked file is retried on later cycles up to a bounded attempt count, and
-only the first attempt is written to history so a long outage cannot flood it. A
+or a still-locked file is retried for as long as it takes, with a pause that doubles
+from five seconds to five minutes and ends early on a reconnect. Only the first
+attempt is written to history so a long outage cannot flood it. A
 missing or unreadable folder becomes that folder's reported state while the other
 folders keep working, and it recovers on its own when the folder returns.
 
