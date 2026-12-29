@@ -53,6 +53,30 @@ x-app-env: &app-env
   ANSWER_MIN_CHUNK_SCORE: ${ANSWER_MIN_CHUNK_SCORE:-0.4}
   # Largest archive snapshot POST /api/archive/import accepts (bytes).
   ARCHIVE_IMPORT_MAX_BYTES: ${ARCHIVE_IMPORT_MAX_BYTES:-524288000}
+  # Label of this archive in authenticator apps.
+  TOTP_ISSUER: ${TOTP_ISSUER:-OpenKeep}
+  # Deadlines and the email digest. Empty timezone = the container's own (UTC);
+  # empty SMTP_HOST = no digest.
+  ARCHIVE_TIMEZONE: ${ARCHIVE_TIMEZONE:-}
+  DEADLINE_UPCOMING_DAYS: ${DEADLINE_UPCOMING_DAYS:-7}
+  PUBLIC_URL: ${PUBLIC_URL:-https://openkeep.de}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  EMAIL_DIGEST_CRON: ${EMAIL_DIGEST_CRON:-0 7 * * *}
+  # Email ingestion. Empty IMAP_HOST = off.
+  IMAP_HOST: ${IMAP_HOST:-}
+  IMAP_PORT: ${IMAP_PORT:-993}
+  IMAP_SECURE: ${IMAP_SECURE:-true}
+  IMAP_USER: ${IMAP_USER:-}
+  IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+  IMAP_FOLDER: ${IMAP_FOLDER:-INBOX}
+  EMAIL_INGEST_CRON: ${EMAIL_INGEST_CRON:-*/5 * * * *}
+  EMAIL_INGEST_ALLOWED_SENDERS: ${EMAIL_INGEST_ALLOWED_SENDERS:-}
+  EMAIL_INGEST_LOG_LIMIT: ${EMAIL_INGEST_LOG_LIMIT:-500}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   # Dead-man's-switch heartbeats: healthchecks.io ping URLs, one per process.
   # Empty = off. Setup in docs/operations/monitoring-and-health.md.
