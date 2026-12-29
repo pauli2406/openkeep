@@ -135,6 +135,15 @@ interface DocumentRow {
     : null;
 }
 
+/**
+ * Filter, ranking, and snippets must use the same language, on both the text and
+ * the query. Otherwise "Rechnungen" does not find a document that says "Rechnung".
+ */
+const LANGUAGE_REGCONFIG = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
+const TEXT_VECTOR = `to_tsvector(${LANGUAGE_REGCONFIG}, coalesce(d.full_text, ''))`;
+const textQuery = (placeholder: string): string =>
+  `websearch_to_tsquery(${LANGUAGE_REGCONFIG}, ${placeholder})`;
+
 /** Where the original with this SHA-256 is stored. */
 export const contentKey = (checksum: string): string => `documents/${checksum}`;
 
@@ -288,20 +297,16 @@ export class DocumentsService {
     const { whereSql, params } = this.buildDocumentFilterQuery(filters, ownerUserId);
     const hasTextQuery = Boolean(request.query?.trim());
 
-    const langRegconfig = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
-
     let snippetSql = "NULL::text AS snippet";
     let rankSql = "0::float AS rank";
+    let baseWhere = whereSql;
     if (hasTextQuery) {
       params.push(request.query!.trim());
-      const placeholder = `$${params.length}`;
-      snippetSql = `ts_headline(${langRegconfig}, coalesce(d.full_text, ''), websearch_to_tsquery('simple', ${placeholder}), 'MaxFragments=2, MaxWords=18, MinWords=5') AS snippet`;
-      rankSql = `ts_rank_cd(to_tsvector(${langRegconfig}, coalesce(d.full_text, '')), websearch_to_tsquery('simple', ${placeholder})) AS rank`;
+      const query = textQuery(`$${params.length}`);
+      snippetSql = `ts_headline(${LANGUAGE_REGCONFIG}, coalesce(d.full_text, ''), ${query}, 'MaxFragments=2, MaxWords=18, MinWords=5') AS snippet`;
+      rankSql = `ts_rank_cd(${TEXT_VECTOR}, ${query}) AS rank`;
+      baseWhere = `${whereSql} AND ${TEXT_VECTOR} @@ ${query}`;
     }
-
-    const baseWhere = hasTextQuery
-      ? `${whereSql} AND to_tsvector('simple', coalesce(d.full_text, '')) @@ websearch_to_tsquery('simple', $${params.length})`
-      : whereSql;
 
     const normalizedFilters = {
       ...filters,
@@ -1286,23 +1291,14 @@ export class DocumentsService {
     // for requests with a large pageSize.
     const keywordCandidateLimit = Math.max(KEYWORD_CANDIDATE_MIN_LIMIT, page * pageSize);
 
-    // Filter and ranking must use the SAME language-aware regconfig: filtering with
-    // 'simple' while ranking with 'german'/'english' meant a stemmed German query
-    // ("Rechnungen") never matched a document containing only "Rechnung" — the
-    // unstemmed filter silently capped recall before ranking ever ran.
-    const langRegconfig = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
-    const buildKeywordMatchSql = (placeholder: number) =>
-      `to_tsvector(${langRegconfig}, coalesce(d.full_text, '')) @@ websearch_to_tsquery(${langRegconfig}, $${placeholder})`;
-    const keywordMatchSql = buildKeywordMatchSql(params.length + 1);
+    const keywordQuery = textQuery(`$${params.length + 1}`);
+    const keywordMatchSql = `${TEXT_VECTOR} @@ ${keywordQuery}`;
     const [keywordRows, keywordTotalRows] = await Promise.all([
       this.databaseService.pool.query<{
         id: string;
         rank: string;
       }>(
-        `SELECT d.id, ts_rank_cd(
-            to_tsvector(${langRegconfig}, coalesce(d.full_text, '')),
-            websearch_to_tsquery(${langRegconfig}, $${params.length + 1})
-         ) AS rank
+        `SELECT d.id, ts_rank_cd(${TEXT_VECTOR}, ${keywordQuery}) AS rank
          FROM documents d
          WHERE ${whereSql}
            AND ${keywordMatchSql}
@@ -1369,7 +1365,7 @@ export class DocumentsService {
         `SELECT COUNT(*)::text AS total
          FROM documents d
          WHERE d.id = ANY($1::uuid[])
-           AND NOT (${buildKeywordMatchSql(2)})`,
+           AND NOT (${TEXT_VECTOR} @@ ${textQuery("$2")})`,
         [vectorCandidateIds, queryText],
       );
       vectorOnlyTotal = Number(vectorOnlyRows.rows[0]?.total ?? 0);
