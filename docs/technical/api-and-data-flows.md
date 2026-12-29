@@ -233,7 +233,8 @@ Relevant endpoints:
 An hourly pg-boss job (`deadline.scan`) arms one record per document + window
 (`upcoming`/`due`/`overdue`) + due date; the unique index makes reruns and
 concurrent workers no-ops. Completing a task or moving the date invalidates
-pending undelivered records; delivered records are history and stay. "Today"
+pending undelivered records; delivered records are history and stay. Reopening
+the task or restoring the date revives them. "Today"
 is computed in `ARCHIVE_TIMEZONE`, never UTC midnight. Delivery is claim-once
 per channel: `:id/delivered` returns `delivered: true` only for the call that
 actually set the timestamp, which is what makes the desktop relay and the

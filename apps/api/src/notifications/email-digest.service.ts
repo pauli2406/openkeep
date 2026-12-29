@@ -89,6 +89,9 @@ export class EmailDigestService {
        WHERE u.email_digest_enabled = true
          AND n.invalidated_at IS NULL
          AND n.email_delivered_at IS NULL
+         -- The scan does not invalidate what the desktop app already announced.
+         AND d.task_completed_at IS NULL
+         AND d.due_date = n.due_date
        ORDER BY n.due_date ASC`,
     );
 
