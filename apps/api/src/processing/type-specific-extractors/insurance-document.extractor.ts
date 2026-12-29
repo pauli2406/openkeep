@@ -46,54 +46,58 @@ export const insuranceDocumentExtractor: TypeSpecificExtractor = {
   },
 };
 
-function readInsurancePremiumFromText(
-  text: string,
-): { amount: number; currency: string; period: "monthly" | "yearly" } | null {
+type Premium = { amount: number; currency: string };
+
+// "statt bisher 41,20 EUR nun 45,30 EUR": the replaced premium is not the active one.
+const NEW_AMOUNT = String.raw`(?<!\b(?:statt|bisher\w*|zuvor)[:\s]+)(${AMOUNT_PATTERN})`;
+
+const premiumPattern = (label: string): RegExp =>
+  new RegExp(String.raw`(?:${label}).*?${NEW_AMOUNT}\s*(EUR|€)`, "i");
+
+const MONTHLY_PREMIUM_PATTERNS = [
+  premiumPattern(
+    String.raw`gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|neuer beitrag ab`,
+  ),
+  premiumPattern(
+    String.raw`monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge`,
+  ),
+  // A dated monthly premium counts without a currency.
+  new RegExp(
+    String.raw`(?:gesamtmonatsbeitrag|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)\s+ab\s+\d{2}\.\d{2}\.\d{2,4}.*?${NEW_AMOUNT}(?:\s*(EUR|€))?`,
+    "i",
+  ),
+];
+
+const YEARLY_PREMIUM_PATTERNS = [
+  premiumPattern(
+    String.raw`jahresbeitrag|gesamtjahresbeitrag|j(?:ä|ae)hrlicher\s+beitrag|yearly premium|annual premium`,
+  ),
+];
+
+function readPremium(text: string, patterns: RegExp[]): Premium | null {
   const normalized = text.replace(/\u00a0/g, " ");
-
-  const explicitPatterns: Array<{ regex: RegExp; period: "monthly" | "yearly" }> = [
-    {
-      regex:
-        new RegExp(String.raw`(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
-      period: "monthly",
-    },
-    {
-      regex:
-        new RegExp(String.raw`(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
-      period: "monthly",
-    },
-    {
-      regex:
-        new RegExp(String.raw`(?:jahresbeitrag|gesamtjahresbeitrag|j(?:ä|ae)hrlicher\s+beitrag|yearly premium|annual premium).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
-      period: "yearly",
-    },
-  ];
-
-  for (const pattern of explicitPatterns) {
-    const match = normalized.match(pattern.regex);
-    const amount = normalizeAmountValue(match?.[1]);
-    if (match && amount !== null) {
-      return {
-        amount,
-        currency: normalizeCurrency(match[2]),
-        period: pattern.period,
-      };
+  for (const pattern of patterns) {
+    const amount = normalizeAmountValue(normalized.match(pattern)?.[1]);
+    if (amount !== null) {
+      return { amount, currency: "EUR" };
     }
   }
+  return null;
+}
 
-  const lineBasedMonthly = normalized.match(
-    new RegExp(String.raw`(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?(${AMOUNT_PATTERN})(?:\s*(EUR|€))?`, "i"),
-  );
-  const monthlyAmount = normalizeAmountValue(lineBasedMonthly?.[1]);
-  if (lineBasedMonthly && monthlyAmount !== null) {
-    return {
-      amount: monthlyAmount,
-      currency: normalizeCurrency(lineBasedMonthly[2] ?? "EUR"),
-      period: "monthly",
-    };
+export const readMonthlyPremium = (text: string): Premium | null =>
+  readPremium(text, MONTHLY_PREMIUM_PATTERNS);
+
+function readInsurancePremiumFromText(
+  text: string,
+): (Premium & { period: "monthly" | "yearly" }) | null {
+  const monthly = readMonthlyPremium(text);
+  if (monthly) {
+    return { ...monthly, period: "monthly" };
   }
 
-  return null;
+  const yearly = readPremium(text, YEARLY_PREMIUM_PATTERNS);
+  return yearly && { ...yearly, period: "yearly" };
 }
 
 function containsInsuranceTotalsWithoutActivePremium(text: string): boolean {
@@ -103,8 +107,4 @@ function containsInsuranceTotalsWithoutActivePremium(text: string): boolean {
     normalized,
   );
   return hasTotalSignals && !hasActivePremiumSignals;
-}
-
-function normalizeCurrency(value: string): string {
-  return value.trim() === "€" ? "EUR" : value.trim().toUpperCase();
 }

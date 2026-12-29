@@ -156,8 +156,12 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
     const matchers: Array<{ name: string; pattern: RegExp }> = [
       { name: "Giftcard", pattern: /gutschein|gift\s*card|giftcard|voucher|geschenkkarte/ },
       { name: "Manual", pattern: /\bmanual\b|quick start guide|setup instructions|benutzerhandbuch/ },
+      // Before Utility Bill, whose "abrechnung" is part of every payslip's name.
+      {
+        name: "Payslip",
+        pattern: /payslip|pay\s*slip|(?:gehalts|lohn|entgelt|verdienst)abrechnung/,
+      },
       { name: "Utility Bill", pattern: /utility|wasser|electricity|strom|gas|trinkwasser|verbrauch|abrechnung/ },
-      { name: "Payslip", pattern: /payslip|pay\s*slip|gehaltsabrechnung|lohnabrechnung/ },
       { name: "Receipt", pattern: /receipt|quittung|kassenbon|\bbon\b/ },
       { name: "Statement", pattern: /statement|kontoauszug|account\s+statement/ },
       { name: "Insurance", pattern: /versicherung|insurance/ },
@@ -211,7 +215,7 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
   ): { value: number; currency: string | null } | null {
     for (const field of input.parsed.keyValues) {
       if (/betrag|gesamt|summe|total|amount due|zu zahlen/i.test(field.key)) {
-        const value = normalizeAmountValue(field.value);
+        const value = normalizeAmountValue(field.value) ?? findAmountValue(field.value);
         const currency = normalizeCurrencyCode(field.value);
         if (value !== null) {
           return {

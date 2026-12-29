@@ -846,6 +846,41 @@ describe("AgenticDocumentIntelligenceService", () => {
     expect(intelligence?.validation?.normalizedFields?.amount).toBe(963.58);
   });
 
+  it.each([
+    ["Ihr neuer Beitrag ab 01.01.2025: 45,30 EUR", 45.3],
+    ["Ihr neuer Beitrag ab 01.01.2025: 1.245,37 EUR", 1245.37],
+    ["Ihr neuer Beitrag ab 01.01.2025: 45,30 EUR (bisher 41,20 EUR)", 45.3],
+    ["Neuer Beitrag ab 01.01.2025: statt 41,20 EUR nun 45,30 EUR", 45.3],
+    ["Gesamtmonatsbeitrag ab 01.01.2025 statt bisher 41,20 € jetzt 45,30 €", 45.3],
+  ])("reads the new insurance premium from %j", async (line, amount) => {
+    const result = await createService({ correspondentName: "Muster Versicherung AG" }).extract(
+      createInput(["Muster Versicherung AG", "Versicherungsschein 4711", "Datum: 01.12.2024", line].join("\n")),
+    );
+
+    expect(result.documentTypeName).toBe("Insurance");
+    expect(result.amount).toBe(amount);
+    expect(result.currency).toBe("EUR");
+  });
+
+  it.each([
+    ["Gehaltsabrechnung März 2024", "payslip"],
+    ["Lohn- und Gehaltsabrechnung\nKrankenversicherung, Amtsgericht Musterstadt", "payslip"],
+    ["Entgeltabrechnung 03/2024", "payslip"],
+    ["Wertpapierabrechnung Kauf\nAmtsgericht Musterstadt", "trade_confirmation"],
+    ["Arbeitsvertrag\nDas Gehalt steht in der Gehaltsabrechnung.", "contract"],
+    ["Rechnung Nr. 4711\nErstellung der Lohnabrechnung, 12 Stück", "invoice"],
+    ["Schlussrechnung 4711", "invoice"],
+    ["Invoice 4711", "invoice"],
+    ["Verbrauchsabrechnung 2024", "invoice"],
+  ])("routes %j without an LLM as %s", async (text, documentType) => {
+    const result = await createService({ correspondentName: "Muster GmbH" }).extract(
+      createInput(`Muster GmbH\n${text}`),
+    );
+    const intelligence = result.metadata.intelligence as Record<string, any>;
+
+    expect(intelligence.routing.documentType).toBe(documentType);
+  });
+
   it("routes and extracts giftcard balances conservatively", async () => {
     const llmResponses = [
       JSON.stringify({
