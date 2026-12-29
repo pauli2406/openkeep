@@ -26,6 +26,7 @@ import {
 import { DocumentTypePolicyService } from "./document-type-policy.service";
 import { LlmService, type LlmProviderId } from "./llm.service";
 import {
+  DOCUMENT_LABEL,
   computeConfidence,
   dateToIso,
   normalizeAmountValue,
@@ -1484,9 +1485,8 @@ export class AgenticDocumentIntelligenceService {
       lines.find(
         (line) =>
           line.length > 2 &&
-          !/invoice|rechnung|date|datum|due|fällig|faellig|zahlbar|amount|betrag|statement|reference|referenz/i.test(
-            line,
-          ),
+          !DOCUMENT_LABEL.test(line) &&
+          !/\bdue\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
   }

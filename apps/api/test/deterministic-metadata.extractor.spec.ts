@@ -163,6 +163,21 @@ describe("DeterministicMetadataExtractor", () => {
     expect(result.currency).toBe(currency);
   });
 
+  it.each(["DATEV eG", "Verrechnungsstelle Musterland"])(
+    "takes %j as the sender, not as a label",
+    async (sender) => {
+      const input = await buildParsedInput("invoice.en.txt");
+      const [first, ...others] = input.parsed.pages[0]!.lines;
+      const lines = [{ ...first!, text: "Rechnungsdatum" }, { ...first!, text: sender }, ...others];
+      const result = await extractor.extract({
+        ...input,
+        parsed: { ...input.parsed, pages: [{ ...input.parsed.pages[0]!, lines }] },
+      });
+
+      expect(result.correspondentName).toBe(sender);
+    },
+  );
+
   it.each([
     ["Gehaltsabrechnung März 2024", "Payslip"],
     ["Entgeltabrechnung 03/2024", "Payslip"],

@@ -9,6 +9,7 @@ import type {
 } from "./provider.types";
 import { DocumentTypePolicyService } from "./document-type-policy.service";
 import {
+  DOCUMENT_LABEL,
   computeConfidence,
   normalizeAmountValue,
   normalizeCurrencyCode,
@@ -144,9 +145,8 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
       lines.find(
         (line) =>
           line.length > 2 &&
-          !/invoice|rechnung|date|datum|due|fällig|zahlbar|amount|betrag|statement|reference|referenz/i.test(
-            line,
-          ),
+          !DOCUMENT_LABEL.test(line) &&
+          !/\bdue\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
   }

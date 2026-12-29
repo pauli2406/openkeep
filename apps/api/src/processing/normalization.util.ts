@@ -257,6 +257,13 @@ export const slugWithFallback = (name: string, prefix: string): string => {
 // same name, or lookups create duplicate tag rows.
 export const tagSlug = (name: string): string => slugWithFallback(name, "tag");
 
+/**
+ * A line that labels a value of the document and is therefore not its sender.
+ * "DATEV" and "Verrechnungsstelle" are senders.
+ */
+export const DOCUMENT_LABEL =
+  /\binvoice|(?<!ver)rechnung(?!s(?:stelle|zentrum|hof))|datum|\b(?:due ?)?dated?\b|fällig|\bamount|betrag/i;
+
 export const normalizeCorrespondentName = (
   raw: string | null | undefined,
 ): string | null => {

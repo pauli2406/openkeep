@@ -97,7 +97,9 @@ export class LlmService {
     return { provider: config.provider, model: config.model };
   }
 
-  getAvailableProviderInfos(providerOrder?: LlmProviderId[]): Array<{ provider: string; model: string }> {
+  getAvailableProviderInfos(
+    providerOrder?: LlmProviderId[],
+  ): Array<{ provider: LlmProviderId; model: string }> {
     return this.getProviderConfigs(providerOrder ?? this.getDefaultProviderOrder()).map((config) => ({
       provider: config.provider,
       model: config.model,
