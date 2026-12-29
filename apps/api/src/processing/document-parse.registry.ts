@@ -1,7 +1,9 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { ParseProvider } from "@openkeep/types";
+import { stat } from "fs/promises";
 
 import { AppConfigService } from "../common/config/app-config.service";
+import { exec } from "./exec.util";
 import type { DocumentParseInput, DocumentParseProvider } from "./provider.types";
 
 interface ParseRegistryResult {
@@ -12,6 +14,7 @@ interface ParseRegistryResult {
 
 @Injectable()
 export class DocumentParseProviderRegistry {
+  private readonly logger = new Logger(DocumentParseProviderRegistry.name);
   private readonly providers: Map<ParseProvider, DocumentParseProvider>;
 
   constructor(
@@ -57,7 +60,7 @@ export class DocumentParseProviderRegistry {
 
     try {
       return {
-        parsed: await activeProvider.parse(input),
+        parsed: await this.parse(activeProvider, input),
         fallbackUsed: false,
         fallbackProvider: null,
       };
@@ -68,10 +71,55 @@ export class DocumentParseProviderRegistry {
 
       const fallbackProvider = this.requireProvider(fallbackProviderId);
       return {
-        parsed: await fallbackProvider.parse(input),
+        parsed: await this.parse(fallbackProvider, input),
         fallbackUsed: true,
         fallbackProvider: fallbackProvider.provider,
       };
+    }
+  }
+
+  private async parse(provider: DocumentParseProvider, input: DocumentParseInput) {
+    if (provider.provider !== "local-ocr") {
+      await this.assertWithinCloudLimits(provider.provider, input);
+    }
+    return provider.parse(input);
+  }
+
+  /** Cloud providers bill by page, so an oversized document must not reach them. */
+  private async assertWithinCloudLimits(
+    provider: ParseProvider,
+    input: DocumentParseInput,
+  ): Promise<void> {
+    const maxBytes = this.configService.get("PARSE_PROVIDER_MAX_BYTES");
+    const { size } = await stat(input.filePath);
+    if (size > maxBytes) {
+      throw new Error(
+        `The file has ${size} bytes, more than the ${maxBytes} that PARSE_PROVIDER_MAX_BYTES allows for ${provider}`,
+      );
+    }
+
+    if (input.mimeType !== "application/pdf") {
+      return;
+    }
+    const maxPages = this.configService.get("PARSE_PROVIDER_MAX_PAGES");
+    const pages = await this.countPdfPages(input.filePath);
+    if (pages !== null && pages > maxPages) {
+      throw new Error(
+        `The document has ${pages} pages, more than the ${maxPages} that PARSE_PROVIDER_MAX_PAGES allows for ${provider}`,
+      );
+    }
+  }
+
+  private async countPdfPages(filePath: string): Promise<number | null> {
+    try {
+      const { stdout } = await exec("pdfinfo", [filePath]);
+      const pages = stdout.match(/^Pages:\s+(\d+)/m)?.[1];
+      return pages ? Number(pages) : null;
+    } catch (error) {
+      this.logger.warn(
+        `PARSE_PROVIDER_MAX_PAGES was not checked, pdfinfo failed: ${error instanceof Error ? error.message : error}`,
+      );
+      return null;
     }
   }
 

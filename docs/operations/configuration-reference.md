@@ -112,7 +112,12 @@ Fallback provider behavior:
 - `PARSE_PROVIDER_MAX_PAGES`
 - `PARSE_PROVIDER_MAX_BYTES`
 
-These determine practical upper bounds and timeout behavior for document parsing.
+`PARSE_PROVIDER_MAX_PAGES` (default `300`) and `PARSE_PROVIDER_MAX_BYTES` (default
+`52428800`, 50 MiB) limit what is sent to a cloud parse provider. A larger document goes to
+`FALLBACK_PARSE_PROVIDER`; without a fallback its processing fails with a message that names
+the limit. `local-ocr` has no such limit. Pages are counted with `pdfinfo` (Poppler), which the
+worker image contains. Note that `MAX_UPLOAD_BYTES` allows larger files than the cloud limit by
+default.
 
 ## Review and Retry Thresholds
 
