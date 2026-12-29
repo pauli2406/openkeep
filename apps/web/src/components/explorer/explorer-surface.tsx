@@ -144,6 +144,19 @@ export function ExplorerSurface({
     enabled: activeView === "list",
     refetchInterval: (query) => processingRefetchInterval(query.state.data, (data) => data?.items),
   });
+
+  const showPage = (page: number) =>
+    onSearchChange(nextExplorerSearch(search, { page: page > 1 ? page : undefined }));
+
+  // The last page can empty under the user: by a bulk delete, or behind an old link.
+  const lastPage = documentsQuery.data
+    ? Math.max(1, Math.ceil(documentsQuery.data.total / documentsQuery.data.pageSize))
+    : 1;
+  const beyondLastPage = (documentsQuery.data?.page ?? 1) > lastPage;
+  useEffect(() => {
+    if (activeView === "list" && beyondLastPage) showPage(lastPage);
+  }, [activeView, beyondLastPage, lastPage]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const timelineQuery = useQuery({
     queryKey: ["documents", "timeline", search],
     queryFn: () => fetchDocumentsTimeline(search),
@@ -494,7 +507,7 @@ export function ExplorerSurface({
           ) : null}
 
           {activeView === "list" ? (
-            documentsQuery.isLoading ? (
+            documentsQuery.isPending ? (
               <DocumentTableSkeleton label={t("explorer.loadingDocuments")} />
             ) : documentsQuery.isError ? (
               <ErrorBlock
@@ -511,8 +524,11 @@ export function ExplorerSurface({
               />
             ) : (
               <DocumentTable
-                documents={documentsQuery.data?.items ?? []}
-                total={documentsQuery.data?.total}
+                documents={documentsQuery.data.items}
+                total={documentsQuery.data.total}
+                page={documentsQuery.data.page}
+                pageSize={documentsQuery.data.pageSize}
+                onPageChange={showPage}
                 emptyLabel={t("explorer.empty")}
                 selectedIds={selectedIds}
                 onSelectionChange={setSelectedIds}

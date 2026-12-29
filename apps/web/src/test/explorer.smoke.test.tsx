@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { apiUrl } from "./api-url";
@@ -537,5 +537,57 @@ describe("explorer smoke", () => {
     await waitFor(() => expect(facetUrls.length).toBeGreaterThan(0));
     expect(facetUrls[0]).toContain("statuses=ready");
     expect(facetUrls[0]).not.toContain("pageSize");
+  });
+
+  it("pages through the document list and returns when the last page empties", async () => {
+    let total = 45;
+    const facets = {
+      years: [],
+      correspondents: [],
+      documentTypes: [],
+      tags: [],
+      amountRange: { min: null, max: null },
+      statuses: [],
+    };
+    server.use(
+      http.get(apiUrl("/api/documents/facets"), () => HttpResponse.json(facets)),
+      http.get(apiUrl("/api/documents"), ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get("page") ?? 1);
+        const first = (page - 1) * 20 + 1;
+        const count = Math.max(0, Math.min(20, total - first + 1));
+        return HttpResponse.json({
+          items: Array.from({ length: count }, (_, index) =>
+            makeDocument({
+              id: `00000000-0000-4000-8000-${String(first + index).padStart(12, "0")}`,
+              title: `Letter ${first + index}`,
+            }),
+          ),
+          total,
+          page,
+          pageSize: 20,
+          appliedFilters: {},
+        });
+      }),
+      http.delete(apiUrl("/api/documents/:id"), () => {
+        total -= 1;
+        return HttpResponse.json({ deleted: true });
+      }),
+    );
+    const { user } = renderAuthenticatedApp({ route: "/documents" });
+
+    expect(await screen.findByText("Showing 1–20 of 45")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Showing 21–40 of 45")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Showing 41–45 of 45")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: /^delete/i }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: /delete/i }),
+    );
+    expect(await screen.findByText("Showing 21–40 of 40")).toBeInTheDocument();
   });
 });
