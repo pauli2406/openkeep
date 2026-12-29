@@ -81,6 +81,90 @@ describe("Parse provider mappers", () => {
     expect(result.chunkHints).toHaveLength(1);
   });
 
+  it("reads nested sections, lists, and tables of the layout parser", () => {
+    const paragraph = (text: string) => ({ textBlock: { type: "paragraph", text } });
+    const cell = (text: string) => ({ blocks: [paragraph(text)], rowSpan: 1, colSpan: 1 });
+    const result = mapGoogleDocumentAiResponse("google-document-ai-gemini-layout-parser", {
+      document: {
+        text: "",
+        documentLayout: {
+          blocks: [
+            {
+              blockId: "1",
+              pageSpan: { pageStart: 1, pageEnd: 2 },
+              textBlock: {
+                type: "heading-1",
+                text: "Tarifübersicht",
+                blocks: [
+                  { blockId: "2", ...paragraph("Gültig ab Januar.") },
+                  {
+                    blockId: "3",
+                    pageSpan: { pageStart: 2, pageEnd: 2 },
+                    textBlock: {
+                      type: "heading-2",
+                      text: "Leistungen",
+                      blocks: [
+                        {
+                          blockId: "4",
+                          pageSpan: { pageStart: 2, pageEnd: 2 },
+                          listBlock: {
+                            type: "unordered",
+                            listEntries: [
+                              { blocks: [paragraph("Beratung")] },
+                              { blocks: [paragraph("Wartung")] },
+                            ],
+                          },
+                        },
+                        {
+                          blockId: "5",
+                          pageSpan: { pageStart: 2, pageEnd: 2 },
+                          tableBlock: {
+                            caption: "Preise",
+                            headerRows: [{ cells: [cell("Tarif"), cell("Preis")] }],
+                            bodyRows: [{ cells: [cell("Basis"), cell("9,90 EUR")] }],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(result.text.split("\n")).toEqual([
+      "Tarifübersicht",
+      "Gültig ab Januar.",
+      "Leistungen",
+      "Beratung",
+      "Wartung",
+      "Preise",
+      "| Tarif | Preis |",
+      "| Basis | 9,90 EUR |",
+    ]);
+    expect(result.pages.map((page) => page.lines.map((line) => line.text))).toEqual([
+      ["Tarifübersicht", "Gültig ab Januar."],
+      ["Leistungen", "Beratung", "Wartung", "Preise", "| Tarif | Preis |", "| Basis | 9,90 EUR |"],
+    ]);
+    expect(result.pages[1]!.blocks.map(({ role, lineIndices }) => ({ role, lineIndices }))).toEqual([
+      { role: "heading", lineIndices: [0] },
+      { role: "paragraph", lineIndices: [1] },
+      { role: "paragraph", lineIndices: [2] },
+      { role: "table", lineIndices: [3, 4, 5] },
+    ]);
+    expect(result.tables).toHaveLength(1);
+    expect(result.tables[0]).toMatchObject({ page: 2, title: "Preise" });
+    expect(result.tables[0]!.cells).toEqual([
+      expect.objectContaining({ row: 1, column: 1, text: "Tarif", kind: "header" }),
+      expect.objectContaining({ row: 1, column: 2, text: "Preis", kind: "header" }),
+      expect.objectContaining({ row: 2, column: 1, text: "Basis", kind: "body" }),
+      expect.objectContaining({ row: 2, column: 2, text: "9,90 EUR", kind: "body" }),
+    ]);
+  });
+
   it("maps Amazon Textract blocks into normalized lines and key-values", () => {
     const result = mapAmazonTextractResponse([
       {

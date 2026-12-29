@@ -4,6 +4,7 @@ import { readFile } from "fs/promises";
 
 import { AppConfigService } from "../common/config/app-config.service";
 import { getGoogleCloudAccessToken } from "./google-auth.util";
+import { escapeMarkdownTableCell } from "./markdown-table.util";
 import type { DocumentParseInput, DocumentParseProvider } from "./provider.types";
 
 type GoogleProcessorKind = "enterprise" | "gemini-layout";
@@ -43,22 +44,92 @@ const toBoundingBox = (
   };
 };
 
+interface LayoutEntry {
+  page: number;
+  blockId: string | null;
+  type: string | null;
+  role: "heading" | "paragraph" | "table";
+  lines: string[];
+  table?: { title: string | null; cells: ParsedDocument["tables"][number]["cells"] };
+}
+
+/** The layout parser nests a section's content under its heading; this returns it in reading order. */
+const flattenLayoutBlocks = (blocks: any[] | undefined, parentPage = 1): LayoutEntry[] =>
+  (blocks ?? []).flatMap((block): LayoutEntry[] => {
+    const page = Number(block.pageSpan?.pageStart ?? parentPage);
+    const blockId = block.blockId ?? null;
+
+    if (block.tableBlock) {
+      const { caption, headerRows = [], bodyRows = [] } = block.tableBlock;
+      const rows = [...headerRows, ...bodyRows].map((row: any) =>
+        (row.cells ?? []).map((cell: any) => ({
+          text: flattenLayoutBlocks(cell.blocks)
+            .flatMap((entry) => entry.lines)
+            .join(" "),
+          rowSpan: Number(cell.rowSpan || 1),
+          columnSpan: Number(cell.colSpan || 1),
+        })),
+      );
+      return [
+        {
+          page,
+          blockId,
+          type: "table",
+          role: "table",
+          lines: [
+            ...(caption ? [caption] : []),
+            ...rows.map(
+              (row) =>
+                `| ${row.map((cell: { text: string }) => escapeMarkdownTableCell(cell.text)).join(" | ")} |`,
+            ),
+          ],
+          table: {
+            title: caption || null,
+            cells: rows.flatMap((row, rowIndex) =>
+              row.map((cell: { text: string; rowSpan: number; columnSpan: number }, column: number) => ({
+                ...cell,
+                row: rowIndex + 1,
+                column: column + 1,
+                boundingBox: null,
+                kind: rowIndex < headerRows.length ? ("header" as const) : ("body" as const),
+              })),
+            ),
+          },
+        },
+      ];
+    }
+
+    if (block.listBlock) {
+      return (block.listBlock.listEntries ?? []).flatMap((entry: any) =>
+        flattenLayoutBlocks(entry.blocks, page),
+      );
+    }
+
+    const { text, type = null, blocks: children } = block.textBlock ?? {};
+    return [
+      ...(text
+        ? [
+            {
+              page,
+              blockId,
+              type,
+              role: type?.startsWith("heading") ? ("heading" as const) : ("paragraph" as const),
+              lines: [text],
+            },
+          ]
+        : []),
+      ...flattenLayoutBlocks(children, page),
+    ];
+  });
+
 const mapGoogleDocumentAiResponse = (
   provider: ParseProvider,
   response: any,
 ): ParsedDocument => {
   const document = response.document ?? {};
-  const layoutBlocks = Array.isArray(document.documentLayout?.blocks)
-    ? document.documentLayout.blocks
-    : [];
-  const sourceText =
-    document.text ??
-    layoutBlocks
-      .map((block: any) => block.textBlock?.text ?? "")
-      .filter(Boolean)
-      .join("\n")
-      .trim() ??
-    "";
+  const layoutEntries = flattenLayoutBlocks(document.documentLayout?.blocks);
+  const sourceText: string =
+    document.text || layoutEntries.flatMap((entry) => entry.lines).join("\n");
   const pages = Array.isArray(document.pages) ? document.pages : [];
   const chunkHints: ParsedDocumentChunkHint[] = Array.isArray(document.chunkedDocument?.chunks)
     ? document.chunkedDocument.chunks.map((chunk: any, index: number) => ({
@@ -72,11 +143,9 @@ const mapGoogleDocumentAiResponse = (
         },
       }))
     : [];
-  const layoutPages = !pages.length
-    ? [...new Set(layoutBlocks.map((block: any) => Number(block.pageSpan?.pageStart ?? 1)))]
-        .filter((pageNumber): pageNumber is number => Number.isFinite(pageNumber))
-        .sort((a: number, b: number) => a - b)
-    : [];
+  const layoutPages = pages.length
+    ? []
+    : [...new Set(layoutEntries.map((entry) => entry.page))].sort((a, b) => a - b);
   const normalizedPages = pages.length
     ? pages.map((page: any, pageIndex: number) => {
         const lines = Array.isArray(page.lines)
@@ -114,31 +183,36 @@ const mapGoogleDocumentAiResponse = (
         };
       })
     : layoutPages.map((pageNumber) => {
-        const pageBlocks = layoutBlocks.filter(
-          (block: any) => Number(block.pageSpan?.pageStart ?? 1) === pageNumber,
-        );
+        const lines: string[] = [];
+        const blocks = layoutEntries
+          .filter((entry) => entry.page === pageNumber)
+          .map((entry, blockIndex) => {
+            const firstLine = lines.length;
+            lines.push(...entry.lines);
+            return {
+              blockIndex,
+              role: entry.role,
+              text: entry.lines.join("\n"),
+              boundingBox: null,
+              lineIndices: entry.lines.map((_, index) => firstLine + index),
+              metadata: { blockId: entry.blockId, type: entry.type },
+            };
+          });
         return {
           pageNumber,
           width: null,
           height: null,
-          lines: pageBlocks.map((block: any, lineIndex: number) => ({
+          lines: lines.map((text, lineIndex) => ({
             lineIndex,
-            text: block.textBlock?.text ?? "",
+            text,
             boundingBox: { x: 0, y: lineIndex * 12, width: 0, height: 10 },
           })),
-          blocks: pageBlocks.map((block: any, blockIndex: number) => ({
-            blockIndex,
-            role: block.textBlock?.type === "heading" ? "heading" : "paragraph",
-            text: block.textBlock?.text ?? "",
-            boundingBox: null,
-            lineIndices: [blockIndex],
-            metadata: {
-              blockId: block.blockId ?? null,
-              type: block.textBlock?.type ?? null,
-            },
-          })),
+          blocks,
         };
       });
+  const layoutTables = pages.length
+    ? []
+    : layoutEntries.flatMap(({ page, table }) => (table ? [{ page, ...table }] : []));
 
   return {
     provider,
@@ -151,33 +225,41 @@ const mapGoogleDocumentAiResponse = (
       document.entities?.find?.((entity: any) => entity.type === "language")?.mentionText ??
       null,
     pages: normalizedPages,
-    tables: pages.flatMap((page: any, pageIndex: number) =>
-      Array.isArray(page.tables)
-        ? page.tables.map((table: any, tableIndex: number) => ({
-            tableIndex,
-            page: Number(page.pageNumber ?? pageIndex + 1),
-            title: null,
-            boundingBox: toBoundingBox(table.layout?.boundingPoly?.normalizedVertices),
-            cells: [
-              ...(Array.isArray(table.headerRows) ? table.headerRows : []),
-              ...(Array.isArray(table.bodyRows) ? table.bodyRows : []),
-            ].flatMap((row: any, rowIndex: number) =>
-              (Array.isArray(row.cells) ? row.cells : []).map((cell: any, columnIndex: number) => ({
-                row: rowIndex + 1,
-                column: columnIndex + 1,
-                text: getTextFromAnchor(sourceText, cell.layout?.textAnchor),
-                rowSpan: Number(cell.rowSpan ?? 1),
-                columnSpan: Number(cell.colSpan ?? 1),
-                boundingBox: toBoundingBox(cell.layout?.boundingPoly?.normalizedVertices),
-                kind: rowIndex < (Array.isArray(table.headerRows) ? table.headerRows.length : 0)
-                  ? "header"
-                  : "body",
-              })),
-            ),
-            metadata: {},
-          }))
-        : [],
-    ),
+    tables: [
+      ...layoutTables.map((table, tableIndex) => ({
+        ...table,
+        tableIndex,
+        boundingBox: null,
+        metadata: {},
+      })),
+      ...pages.flatMap((page: any, pageIndex: number) =>
+        Array.isArray(page.tables)
+          ? page.tables.map((table: any, tableIndex: number) => ({
+              tableIndex,
+              page: Number(page.pageNumber ?? pageIndex + 1),
+              title: null,
+              boundingBox: toBoundingBox(table.layout?.boundingPoly?.normalizedVertices),
+              cells: [
+                ...(Array.isArray(table.headerRows) ? table.headerRows : []),
+                ...(Array.isArray(table.bodyRows) ? table.bodyRows : []),
+              ].flatMap((row: any, rowIndex: number) =>
+                (Array.isArray(row.cells) ? row.cells : []).map((cell: any, columnIndex: number) => ({
+                  row: rowIndex + 1,
+                  column: columnIndex + 1,
+                  text: getTextFromAnchor(sourceText, cell.layout?.textAnchor),
+                  rowSpan: Number(cell.rowSpan ?? 1),
+                  columnSpan: Number(cell.colSpan ?? 1),
+                  boundingBox: toBoundingBox(cell.layout?.boundingPoly?.normalizedVertices),
+                  kind: rowIndex < (Array.isArray(table.headerRows) ? table.headerRows.length : 0)
+                    ? "header"
+                    : "body",
+                })),
+              ),
+              metadata: {},
+            }))
+          : [],
+      ),
+    ],
     keyValues: pages.flatMap((page: any, pageIndex: number) =>
       Array.isArray(page.formFields)
         ? page.formFields.map((field: any) => ({
