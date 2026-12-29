@@ -28,6 +28,7 @@ import type {
   DesktopOfflineCopyLimitInput,
   DesktopCreatedDocumentsInput,
   DesktopNotificationPreferenceInput,
+  DesktopNotificationPreferences,
 } from "./shared/desktop-api";
 import { DESKTOP_CHANNELS } from "./shared/desktop-api";
 import { CurrentUserSchema } from "@openkeep/types";
@@ -64,7 +65,10 @@ import {
   createNativeSaveService,
   type NativeSaveService,
 } from "./main/native-save";
-import { createDesktopLifecycleStateStore } from "./main/lifecycle-state";
+import {
+  createDesktopLifecycleStateStore,
+  isNotificationPreferenceInput,
+} from "./main/lifecycle-state";
 import {
   createDesktopTrayLifecycle,
   type DesktopTrayLifecycle,
@@ -203,7 +207,7 @@ function registerIpcHandlers(
   chooseWatchFolder: (parent?: BrowserWindow) => Promise<string | null>,
   outcomes: DesktopImportOutcomeTracker,
   notificationSettings: () => {
-    preferences: { completed: boolean; failed: boolean; review: boolean };
+    preferences: DesktopNotificationPreferences;
     supported: boolean;
   },
   setNotificationPreference: (
@@ -609,11 +613,7 @@ function registerIpcHandlers(
     DESKTOP_CHANNELS.notificationsSetPreference,
     async (event, input: DesktopNotificationPreferenceInput) => {
       assertIpcEvent(event);
-      if (
-        !input ||
-        !["completed", "failed", "review"].includes(input.kind) ||
-        typeof input.enabled !== "boolean"
-      ) {
+      if (!isNotificationPreferenceInput(input)) {
         throw new Error("Choose a valid notification preference.");
       }
       await setNotificationPreference(input);
