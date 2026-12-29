@@ -832,12 +832,17 @@ export class DocumentsService {
 
   async updateDocument(
     documentId: string,
-    input: UpdateDocumentInput,
+    request: UpdateDocumentInput,
     principal: AuthenticatedPrincipal,
   ): Promise<Document> {
+    const input = this.withIsoDates(request);
     const existing = await this.getDocument(documentId);
     const previousCorrespondentId = existing.correspondent?.id ?? null;
-    const manualOverrides = this.buildManualOverrides(existing, input, principal.userId);
+    const manualOverrides = this.buildManualOverrides(
+      existing.metadata.manual,
+      input,
+      principal.userId,
+    );
 
     await this.databaseService.db.transaction(async (tx) => {
       await tx
@@ -880,9 +885,9 @@ export class DocumentsService {
               : input.currency === null
                 ? null
                 : normalizeCurrencyCode(input.currency),
-          referenceNumber: input.referenceNumber ?? undefined,
-          holderName: input.holderName ?? undefined,
-          issuingAuthority: input.issuingAuthority ?? undefined,
+          referenceNumber: input.referenceNumber,
+          holderName: input.holderName,
+          issuingAuthority: input.issuingAuthority,
           correspondentId:
             input.correspondentId === null ? null : input.correspondentId ?? undefined,
           documentTypeId:
@@ -2919,8 +2924,29 @@ export class DocumentsService {
     };
   }
 
+  /**
+   * Some clients send dates as the user typed them. The column and the manual
+   * lock have to hold the same day, and an unreadable date must not clear it.
+   */
+  private withIsoDates(input: UpdateDocumentInput): UpdateDocumentInput {
+    const result = { ...input };
+    for (const field of ["issueDate", "dueDate", "expiryDate"] as const) {
+      const value = input[field];
+      if (value === undefined) {
+        continue;
+      }
+      // Without its time part, "2026-02-31T00:00:00Z" is refused, not moved to March.
+      const date = parseDateOnly(value?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, "$1"));
+      if (value?.trim() && !date) {
+        throw new BadRequestException(`${field} is not a valid date; expected YYYY-MM-DD`);
+      }
+      result[field] = dateToIso(date);
+    }
+    return result;
+  }
+
   private buildManualOverrides(
-    existing: Document,
+    existing: ManualOverrides | undefined,
     input: UpdateDocumentInput,
     userId: string,
   ): ManualOverrides | undefined {
@@ -2929,12 +2955,12 @@ export class DocumentsService {
       MANUAL_OVERRIDE_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(input, field));
 
     if (!hadManualChanges) {
-      return existing.metadata.manual;
+      return existing;
     }
 
-    const nextLockedFields = new Set(existing.metadata.manual?.lockedFields ?? []);
+    const nextLockedFields = new Set(existing?.lockedFields ?? []);
     const nextValues: ManualOverrides["values"] = {
-      ...(existing.metadata.manual?.values ?? {}),
+      ...(existing?.values ?? {}),
     };
 
     for (const field of input.clearLockedFields ?? []) {

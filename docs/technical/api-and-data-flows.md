@@ -107,7 +107,12 @@ Important behavior:
 - the bulk endpoints add/remove one tag or set/clear the document type on up
   to 200 ids in one request, with partial-failure semantics: unknown ids are
   reported while the rest applies, and every touched document gets its own
-  audit entry
+  audit entry. They lock the tags or the type like a single edit does
+- dates in `PATCH /api/documents/:id` are stored as `YYYY-MM-DD`; a value that
+  is not a readable date is answered with `400`
+- merging or deleting a tag, correspondent, or document type updates the locked
+  ids in `metadata.manual`, which no foreign key covers
+- merging a correspondent turns its name and aliases into aliases of the target
 - list, facets, and timeline accept `categoryIds` and an `uncategorized`
   flag; both resolve through the correspondent's category assignment
 

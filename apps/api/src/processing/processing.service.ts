@@ -50,7 +50,7 @@ import { DocumentTypePolicyService } from "./document-type-policy.service";
 import { DocumentParseProviderRegistry } from "./document-parse.registry";
 import { EmbeddingProviderRegistry } from "./embedding-provider.registry";
 import { padEmbedding, serializeHalfVector } from "./embedding.util";
-import { normalizeCorrespondentName, tagSlug } from "./normalization.util";
+import { normalizeCorrespondentName, parseDateOnly, tagSlug } from "./normalization.util";
 import type {
   AnswerProvider,
   Chunker,
@@ -1633,11 +1633,8 @@ export class ProcessingService {
   }
 
   private toDateOrNull(value: string | null | undefined): Date | null {
-    if (!value) {
-      return null;
-    }
-
-    return new Date(`${value}T00:00:00.000Z`);
+    // Older releases stored a locked date as the user typed it.
+    return parseDateOnly(value);
   }
 
   private createSlug(input: string): string {
