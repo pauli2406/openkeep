@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { GradientPanel, Page } from "@/components/layout/page";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -212,8 +213,18 @@ function TaskPreview({ documentId }: { documentId: string }) {
 
   const confirmMutation = useMutation({
     mutationFn: async () => {
-      // Deadline rows are selected while task_completed_at IS NULL, so
-      // completing the task is what takes the row out of the queue.
+      // The review first: completing the task takes the row out of the queue,
+      // and a review that failed to resolve would go unnoticed.
+      if (needsReview) {
+        const { error } = await api.POST("/api/documents/{id}/review/resolve", {
+          params: { path: { id: documentId } },
+          body: {},
+        });
+        if (error) {
+          throw new Error(getApiErrorMessage(error, t("documentDetail.failedToResolveReview")));
+        }
+      }
+      // Deadline rows are selected while task_completed_at IS NULL.
       const { error } = await api.PATCH("/api/documents/{id}", {
         params: { path: { id: documentId } },
         body: { taskCompletedAt: new Date().toISOString() },
@@ -221,15 +232,9 @@ function TaskPreview({ documentId }: { documentId: string }) {
       if (error) {
         throw new Error(getApiErrorMessage(error, t("dashboard.failedToCompleteTask")));
       }
-      // Resolve the review too, when there is one to resolve.
-      if (needsReview) {
-        await api.POST("/api/documents/{id}/review/resolve", {
-          params: { path: { id: documentId } },
-          body: {},
-        });
-      }
     },
-    onSuccess: () => {
+    // On an error too: the review may already be resolved.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["documents", "deadlines"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", "insights"] });
       queryClient.invalidateQueries({ queryKey: ["document", documentId] });
@@ -315,6 +320,13 @@ function TaskPreview({ documentId }: { documentId: string }) {
             attention={!doc?.referenceNumber}
           />
         </div>
+
+        {confirmMutation.error ? (
+          <Alert variant="destructive" className="mt-3.5">
+            <AlertTriangle />
+            <AlertDescription>{confirmMutation.error.message}</AlertDescription>
+          </Alert>
+        ) : null}
 
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <Button onClick={() => confirmMutation.mutate()} disabled={confirmMutation.isPending}>
