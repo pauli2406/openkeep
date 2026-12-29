@@ -1,3 +1,4 @@
+import { createWriteStream } from "node:fs";
 import { PassThrough, type Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { SecureStorageUnavailableError } from "../storage/safe-storage-cipher";
@@ -301,5 +302,74 @@ describe("server-side deletion", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(store.listColumns()).toHaveLength(1);
+  });
+});
+
+describe("deletion by the user", () => {
+  it.each([204, 200, 404])("drops the copy when a delete answers %i", async (status) => {
+    const { store, memory } = await createOpenStore();
+    await store.upsertDocument(document(DOC_A));
+    await store.attachText(DOC_A, { blocks: [] });
+    // Still downloading when the user deletes.
+    void store.cacheFileStream(DOC_A, "original", webStream("bytes"));
+    createOfflineReadThrough({ store }).observe(
+      "DELETE",
+      `/api/documents/${DOC_A}`,
+      new Response(null, { status }),
+    );
+    await store.idle();
+    expect(store.listColumns()).toEqual([]);
+    expect([...memory.files.keys()].filter((name) => name.includes(DOC_A))).toEqual([]);
+  });
+
+  it.each([
+    ["DELETE", `/api/documents/${DOC_A}`, 403],
+    ["DELETE", `/api/documents/${DOC_A}/qa-history`, 204],
+  ])("keeps the copy for %s %s answering %i", async (method, pathname, status) => {
+    const { store } = await createOpenStore();
+    await store.upsertDocument(document(DOC_A));
+    createOfflineReadThrough({ store }).observe(
+      method,
+      pathname,
+      new Response(null, { status }),
+    );
+    await store.idle();
+    expect(store.listColumns()).toHaveLength(1);
+  });
+});
+
+describe("overlapping writes", () => {
+  it("keeps document, text, and history that arrive together", async () => {
+    const { store } = await createOpenStore();
+    await Promise.all([
+      store.attachText(DOC_A, { blocks: ["text"] }),
+      store.upsertDocument(document(DOC_A)),
+      store.attachHistory(DOC_A, { items: ["history"] }),
+    ]);
+    await expect(store.loadRecord(DOC_A)).resolves.toMatchObject({
+      document: { id: DOC_A },
+      text: { blocks: ["text"] },
+      history: { items: ["history"] },
+    });
+    expect(store.listColumns()[0]).toMatchObject({ hasText: true, hasHistory: true });
+  });
+
+  it("reports a file that cannot be written instead of raising an uncaught error", async () => {
+    const memory = memoryFileSystem();
+    const { store } = await createOpenStore({
+      ...memory.fileSystem,
+      createWriteStream: () => createWriteStream("/nonexistent-directory/file"),
+    });
+    const uncaught = vi.fn();
+    process.on("uncaughtException", uncaught);
+    try {
+      await expect(
+        store.cacheFileStream(DOC_A, "original", webStream("bytes")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(uncaught).not.toHaveBeenCalled();
+    } finally {
+      process.off("uncaughtException", uncaught);
+    }
   });
 });

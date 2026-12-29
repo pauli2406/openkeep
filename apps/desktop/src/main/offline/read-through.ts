@@ -50,6 +50,13 @@ export function classifyReadThrough(
   }
 }
 
+/** The document a request deletes from the archive, if it is such a request. */
+function deletedDocumentId(method: string, pathname: string): string | null {
+  if (method !== "DELETE") return null;
+  const match = DOCUMENT_ROUTE.exec(pathname);
+  return match && !match[2] ? match[1]!.toLowerCase() : null;
+}
+
 export function createOfflineReadThrough({
   store,
   reportError,
@@ -77,6 +84,11 @@ export function createOfflineReadThrough({
      * cache.
      */
     observe(method: string, pathname: string, response: Response): Response {
+      const deletedId = deletedDocumentId(method, pathname);
+      if (deletedId && (response.ok || response.status === 404 || response.status === 410)) {
+        void store.removeDocument(deletedId).catch(report);
+        return response;
+      }
       const target = classifyReadThrough(method, pathname);
       if (!target) {
         return response;
