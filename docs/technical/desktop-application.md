@@ -585,8 +585,9 @@ Serving happens at the protocol proxy, mirroring how the cache is populated.
 While a profile is offline, its partition's `/api` traffic routes to an offline
 API handler that answers the read endpoints in the archive's own response
 shapes: the cached user for `/api/auth/me`; the documents list with query,
-correspondent, type, tag, status, review, year, and date-range filters plus
-date sorting; the review queue as pending cached documents; facets, the
+correspondent, type, tag, status, review, year, date-range, amount, and
+open-task filters plus date sorting (a category filter is refused, because a
+cached document does not carry its correspondent's category); the review queue as pending cached documents; facets, the
 timeline, Today's dashboard, and correspondent dossiers derived from the
 column index; keyword search over cached titles, taxonomy names, and OCR text
 (the one read-only POST, with matching blocks quoted and every result openable

@@ -333,3 +333,59 @@ describe("offline documents list, extended filters", () => {
     expect(payload.total).toBe(1);
   });
 });
+
+describe("offline documents list, filters on the cached document", () => {
+  const rows = [
+    column({ dueDate: "2026-08-20" }),
+    column({ id: DOC_B, dueDate: "2026-08-21" }),
+  ];
+  const documents: Record<string, FakeRecord> = {
+    [DOC_A]: {
+      version: 1,
+      document: { id: DOC_A, amount: 600, taskCompletedAt: null },
+      text: null,
+      history: null,
+    },
+    [DOC_B]: {
+      version: 1,
+      document: { id: DOC_B, amount: null, taskCompletedAt: "2026-08-01T00:00:00.000Z" },
+      text: null,
+      history: null,
+    },
+  };
+
+  async function request(path: string) {
+    const answer = createOfflineApiHandler({
+      store: {
+        listColumns: () => rows,
+        loadRecord: loadRecordFrom(documents),
+        readFile: async () => null,
+        getUser: async () => null,
+      },
+      now: () => NOW,
+    });
+    return answer(new Request(`https://app${path}`), new URL(`openkeep://app${path}`));
+  }
+
+  it.each([
+    ["amountMin=500", [DOC_A]],
+    ["amountMin=601", []],
+    ["amountMax=600", [DOC_A]],
+    ["amountMin=0", [DOC_A]],
+    ["openTasksOnly=true", [DOC_A]],
+  ])("honors %s", async (query, expected) => {
+    const page = (await (await request(`/api/documents?${query}`)).json()) as {
+      items: Array<{ id: string }>;
+      total: number;
+    };
+    expect(page.items.map((item) => item.id)).toEqual(expected);
+    expect(page.total).toBe(expected.length);
+  });
+
+  it.each(["categoryIds=c-1", "uncategorized=true"])(
+    "refuses %s, which the copy cannot answer",
+    async (query) => {
+      expect((await request(`/api/documents?${query}`)).status).toBe(503);
+    },
+  );
+});
