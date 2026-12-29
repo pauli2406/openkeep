@@ -13,6 +13,7 @@ import { AuthRequestError } from "../auth";
 import { AuthScreen } from "../screens/AuthScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import { TwoFactorSection } from "../screens/settings/TwoFactorSection";
 import { renderThemed } from "./render";
 
 const mockAuth: Record<string, any> = {};
@@ -190,6 +191,38 @@ describe("API tokens", () => {
 
     await fireEvent.press(screen.getByText("Done"));
     await waitFor(() => expect(screen.queryByText(secret)).toBeNull());
+  });
+});
+
+describe("two-factor enrolment", () => {
+  it("cannot be closed over a running request, so its recovery codes are always shown", async () => {
+    reset();
+    let answer: (response: Response) => void = () => undefined;
+    mockAuth.refreshUser = jest.fn(async () => undefined);
+    mockAuth.authFetch = jest.fn(async (path: string) => {
+      if (path === "/api/auth/2fa/setup") {
+        return ok({ enrollmentToken: "e", secret: "S", qrDataUrl: "data:image/png;base64,", otpauthUrl: "" });
+      }
+      if (path === "/api/auth/2fa/enable") {
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      }
+      if (path === "/api/auth/tokens") return ok([]);
+      return ok({ stats: {}, recentDocuments: [] });
+    });
+
+    const screen = await mount(<TwoFactorSection />);
+    await fireEvent.press(screen.getByText("Enable"));
+    await waitFor(() => expect(screen.getByLabelText("6-digit code")).toBeTruthy());
+    await fireEvent.changeText(screen.getByLabelText("6-digit code"), "123456");
+    await fireEvent.press(screen.getByText("Confirm & enable"));
+    await fireEvent.press(screen.getByLabelText("Set up two-factor authentication"));
+    await act(async () => answer(ok({ recoveryCodes: ["aaaa-bbbb"] })));
+
+    await waitFor(() => expect(screen.getByText("aaaa-bbbb")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Done"));
+    await waitFor(() => expect(screen.queryByText("aaaa-bbbb")).toBeNull());
   });
 });
 
