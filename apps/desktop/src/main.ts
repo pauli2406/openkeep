@@ -95,18 +95,13 @@ import {
   createDesktopNotificationRouter,
   type DesktopNotificationRouter,
 } from "./main/notification-routing";
-import {
-  createOfflineCacheStore,
-  type OfflineCacheStore,
-} from "./main/offline/offline-cache-store";
-import { createOfflineReadThrough } from "./main/offline/read-through";
-import { createOfflineApiHandler } from "./main/offline/offline-api";
+import type { OfflineCacheStore } from "./main/offline/offline-cache-store";
+import { createOfflineCaches } from "./main/offline/offline-caches";
 import { createOfflineReconnect } from "./main/offline/offline-reconnect";
 import {
   createDesktopUpdateService,
   type DesktopUpdateService,
 } from "./main/updates/update-service";
-import { SecureStorageUnavailableError } from "./main/storage";
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -239,11 +234,6 @@ function registerIpcHandlers(
         state.status === "disconnected" && state.reason === "invalid-credentials"
           ? restoredProfileId
           : undefined;
-      if (rejectedProfileId) {
-        // Rejected credentials remove the profile; its cached documents must
-        // never remain readable after the credentials that fetched them.
-        await forgetOfflineCache(rejectedProfileId);
-      }
       transitionWindow(event.sender.id, state, {
         clearProfileId: rejectedProfileId,
       });
@@ -256,7 +246,10 @@ function registerIpcHandlers(
     DESKTOP_CHANNELS.sessionConnect,
     async (event, input: DesktopConnectInput) => {
       assertIpcEvent(event);
-      const previous = archiveSession.getActiveSession()?.profile;
+      // Looked up by ID, not taken from the active session: the chooser can
+      // edit a profile that is not connected.
+      const { profiles } = await archiveSession.listProfiles();
+      const previous = profiles.find((profile) => profile.id === input?.profileId);
       const state = await archiveSession.connect(input);
       const resetProfileId =
         previous &&
@@ -285,9 +278,6 @@ function registerIpcHandlers(
       state.status === "disconnected" && state.reason === "invalid-credentials"
         ? profiles?.activeProfileId ?? undefined
         : undefined;
-    if (rejectedProfileId) {
-      await forgetOfflineCache(rejectedProfileId);
-    }
     transitionWindow(event.sender.id, state, {
       clearProfileId: rejectedProfileId,
     });
@@ -444,9 +434,6 @@ function registerIpcHandlers(
         state.status === "disconnected" && state.reason === "invalid-credentials"
           ? input?.profileId
           : undefined;
-      if (rejectedProfileId) {
-        await forgetOfflineCache(rejectedProfileId);
-      }
       transitionWindow(event.sender.id, state, {
         clearProfileId: rejectedProfileId,
       });
@@ -783,10 +770,18 @@ void app.whenReady().then(async () => {
     filePath: path.join(app.getPath("userData"), "desktop-state.json"),
     cipher: createSafeStorageCipher(safeStorage),
   });
+  const offlineCaches = createOfflineCaches({
+    rootDirectory: path.join(app.getPath("userData"), "offline-cache"),
+    credentialCipher: createSafeStorageCipher(safeStorage),
+    reportError: (message, error) => console.error(message, error),
+  });
   const archiveSession = createArchiveSessionService(
     (input, init) => net.fetch(input, init),
     createArchiveProfileRepository(profileStorage),
     randomUUID,
+    // Cached documents must never remain readable after the credentials that
+    // fetched them.
+    (profileId) => offlineCaches.forget(profileId),
   );
   const importService = createDesktopImportService({
     createId: randomUUID,
@@ -838,10 +833,7 @@ void app.whenReady().then(async () => {
         : await dialog.showMessageBox(options);
       return result.response === 0;
     },
-    async activateProfile(profileId) {
-      const state = await archiveSession.activate(profileId);
-      if (state.status === "connected") await createMainWindow(state.profile.id);
-    },
+    activateProfile: openArchive,
     navigate(url) {
       if (mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
     },
@@ -921,93 +913,12 @@ void app.whenReady().then(async () => {
   const rendererDevServerUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL || undefined;
   const configuredPartitions = new Set<string>();
 
-  /**
-   * One offline cache per profile, opened lazily with its partition. A cache
-   * that cannot open — most likely no secure keyring — stays disabled for the
-   * session: online behavior is identical either way, so this only ever logs.
-   */
-  const offlineCaches = new Map<string, Promise<OfflineCacheStore | null>>();
-  const offlineApiHandlers = new Map<
-    string,
-    (request: Request, url: URL) => Promise<Response>
-  >();
-
-  function offlineCacheFor(profileId: string): Promise<OfflineCacheStore | null> {
-    let opening = offlineCaches.get(profileId);
-    if (!opening) {
-      opening = (async () => {
-        const store = createOfflineCacheStore({
-          rootDirectory: path.join(
-            app.getPath("userData"),
-            "offline-cache",
-            profileId,
-          ),
-          credentialCipher: createSafeStorageCipher(safeStorage),
-        });
-        await store.open();
-        offlineApiHandlers.set(profileId, createOfflineApiHandler({ store }));
-        return store;
-      })().catch((error: unknown) => {
-        if (error instanceof SecureStorageUnavailableError) {
-          console.error(
-            "The offline cache stays disabled: no secure operating-system store.",
-          );
-        } else {
-          console.error("The offline cache could not be opened.", error);
-        }
-        return null;
-      });
-      offlineCaches.set(profileId, opening);
-    }
-    return opening;
-  }
-
-  /**
-   * The protocol observer is synchronous, but the cache opens asynchronously.
-   * Until it is open (or when it is disabled) responses pass through
-   * untouched; once open, the same observer instance tees into it.
-   */
-  /**
-   * Deletes a profile's entire offline cache directory. Called when the
-   * profile itself dies — removal, a repoint to a different server, or
-   * credentials the archive rejected. Sign-out must NOT come here: the
-   * profile still exists and its copy is waiting for the next sign-in.
-   */
-  async function forgetOfflineCache(profileId: string) {
-    const opening = offlineCaches.get(profileId);
-    offlineCaches.delete(profileId);
-    offlineApiHandlers.delete(profileId);
-    if (opening) {
-      const store = await opening;
-      await store?.idle().catch(() => undefined);
-    }
-    await rm(path.join(app.getPath("userData"), "offline-cache", profileId), {
-      recursive: true,
-      force: true,
-    }).catch(() => {
-      console.error("OpenKeep could not delete an offline cache directory.");
-    });
-  }
-
-  function createProfileReadThrough(profileId: string) {
-    let readThrough: ReturnType<typeof createOfflineReadThrough> | null = null;
-    void offlineCacheFor(profileId).then((store) => {
-      if (store) {
-        readThrough = createOfflineReadThrough({
-          store,
-          reportError: (message, error) => console.error(message, error),
-        });
-      }
-    });
-    return (method: string, pathname: string, response: Response): Response =>
-      readThrough ? readThrough.observe(method, pathname, response) : response;
-  }
-
   async function preparePartition(profileId: string | null) {
     const partition = profileId
       ? createProfilePartition(profileId)
       : DESKTOP_SHELL_PARTITION;
     const targetSession = session.fromPartition(partition);
+    if (profileId) void offlineCaches.storeFor(profileId);
     if (!configuredPartitions.has(partition)) {
       configureSessionSecurity(targetSession);
       await targetSession.protocol.handle(
@@ -1021,10 +932,11 @@ void app.whenReady().then(async () => {
           fileExists: existsSync,
           ...(profileId
             ? {
-                observeApiResponse: createProfileReadThrough(profileId),
+                observeApiResponse: (method, pathname, response) =>
+                  offlineCaches.observe(profileId, method, pathname, response),
                 getOfflineApiHandler: () =>
                   offlineSession?.profileId === profileId
-                    ? offlineApiHandlers.get(profileId) ?? null
+                    ? offlineCaches.apiHandler(profileId)
                     : null,
               }
             : {}),
@@ -1148,6 +1060,21 @@ void app.whenReady().then(async () => {
     void window.loadURL(notified?.url ?? getProfileWindowUrl(profileId, profileRoutes));
   }
 
+  /** Switches archives from outside a window: the tray or a notification. */
+  async function openArchive(profileId: string) {
+    const state = await archiveSession.activate(profileId);
+    if (state.status === "connected") {
+      await createMainWindow(state.profile.id);
+    } else if (
+      state.status === "disconnected" &&
+      state.reason === "invalid-credentials"
+    ) {
+      await createMainWindow(null, { clearProfileId: profileId });
+    } else {
+      focusMainWindow();
+    }
+  }
+
   function transitionWindow(
     senderId: number,
     state: DesktopSessionState,
@@ -1211,19 +1138,7 @@ void app.whenReady().then(async () => {
     }),
     state: lifecycleState,
     listProfiles: () => archiveSession.listProfiles(),
-    async activateProfile(profileId) {
-      const state = await archiveSession.activate(profileId);
-      if (state.status === "connected") {
-        await createMainWindow(state.profile.id);
-      } else if (
-        state.status === "disconnected" &&
-        state.reason === "invalid-credentials"
-      ) {
-        await createMainWindow(null, { clearProfileId: profileId });
-      } else {
-        focusMainWindow();
-      }
-    },
+    activateProfile: openArchive,
     async startImport() {
       const profileId = archiveSession.getActiveSession()?.profile.id;
       if (!profileId) return;
@@ -1262,10 +1177,7 @@ void app.whenReady().then(async () => {
       updateService.stop();
       await watchFolders.stop();
       await outcomes.stop();
-      for (const opening of offlineCaches.values()) {
-        const store = await opening;
-        await store?.idle().catch(() => undefined);
-      }
+      await offlineCaches.idle();
       archiveSession.dispose();
       await Promise.all(
         [...configuredPartitions].map((partition) =>
@@ -1286,11 +1198,9 @@ void app.whenReady().then(async () => {
       });
     },
     onCredentialsRejected: (profileId) => {
-      // The activation already removed the rejected profile; the offline
-      // session ends with it, its cache dies with the credentials, and the
-      // chooser takes over.
+      // The activation already removed the rejected profile and its cache; the
+      // offline session ends with it, and the chooser takes over.
       offlineSession = null;
-      void forgetOfflineCache(profileId).catch(() => undefined);
       void createMainWindow(null, { clearProfileId: profileId }).catch(() => {
         console.error("OpenKeep could not leave the removed offline archive.");
       });
@@ -1373,8 +1283,8 @@ void app.whenReady().then(async () => {
     async ({ kind, enabled }) => {
       await lifecycleState.setNotificationPreference(kind, enabled);
     },
-    offlineCacheFor,
-    forgetOfflineCache,
+    offlineCaches.storeFor,
+    offlineCaches.forget,
   );
   watchFolders.start();
   outcomes.start();

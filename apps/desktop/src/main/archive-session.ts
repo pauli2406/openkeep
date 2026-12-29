@@ -48,6 +48,10 @@ export interface ArchiveProfileRepository {
   setActive(profileId: string): Promise<void>;
   rename(profileId: string, label: string): Promise<ArchiveProfile>;
   remove(profileId: string): Promise<void>;
+  /** Drops the profile and its credentials but remembers whose it was. */
+  signOut(profileId: string, userId: string): Promise<void>;
+  /** The ID a signed-out profile of this user on this server had. */
+  findSignedOut(serverUrl: string, userId: string): Promise<string | null>;
 }
 
 type VerificationFailure = {
@@ -271,6 +275,11 @@ export function createArchiveSessionService(
   fetchRequest: DesktopFetch,
   repository: ArchiveProfileRepository,
   createId: () => string,
+  /**
+   * Called on every path that removes a profile because the archive rejected
+   * its credentials, before the caller learns about it.
+   */
+  onProfileRejected: (profileId: string) => Promise<void> = async () => undefined,
 ) {
   let activeSession: StoredArchiveSession | null = null;
   let activeUser: CurrentUser | null = null;
@@ -323,7 +332,6 @@ export function createArchiveSessionService(
 
   async function verifyAndActivate(
     stored: StoredArchiveSession,
-    options: { removeRejectedProfile: boolean },
   ): Promise<DesktopSessionState> {
     const operation = beginVerification();
     const verification = await verifyArchive(
@@ -345,12 +353,11 @@ export function createArchiveSessionService(
 
     operation.controller.abort();
     if (verification.code === "invalid-credentials") {
-      if (options.removeRejectedProfile) {
-        await repository.remove(stored.profile.id);
-      }
+      await repository.remove(stored.profile.id);
       if (activeSession?.profile.id === stored.profile.id) {
         deactivateInMemory();
       }
+      await onProfileRejected(stored.profile.id);
       return disconnected("invalid-credentials", stored.profile.serverUrl);
     }
 
@@ -401,7 +408,7 @@ export function createArchiveSessionService(
         // credential must surface as the secure-storage error state, not as
         // an unhandled rejection that leaves the renderer waiting forever.
         return stored
-          ? await verifyAndActivate(stored, { removeRejectedProfile: true })
+          ? await verifyAndActivate(stored)
           : disconnected("choose-profile");
       } catch {
         deactivateInMemory();
@@ -487,17 +494,16 @@ export function createArchiveSessionService(
         }
       }
 
-      const profile: ArchiveProfile = {
+      let profile: ArchiveProfile = {
         id: existing?.profile.id ?? createId(),
         label,
         serverUrl,
         allowInsecureHttp: input.allowInsecureHttp === true,
       };
-      const candidate = { profile, credentials };
       const operation = beginVerification();
       const verification = await verifyArchive(
         fetchRequest,
-        candidate,
+        { profile, credentials },
         operation.controller.signal,
       );
       if (!isCurrent(operation.generation)) {
@@ -513,7 +519,18 @@ export function createArchiveSessionService(
         };
       }
 
+      let candidate: StoredArchiveSession;
       try {
+        if (!existing) {
+          // The offline copy, watch folders, and pending imports of a
+          // signed-out profile are kept under its ID for this sign-in.
+          const signedOutId = await repository.findSignedOut(
+            serverUrl,
+            verification.user.id,
+          );
+          if (signedOutId) profile = { ...profile, id: signedOutId };
+        }
+        candidate = { profile, credentials };
         await repository.save(candidate);
       } catch {
         operation.controller.abort();
@@ -554,7 +571,7 @@ export function createArchiveSessionService(
         // Awaited for the same reason as restore: a failure inside activation
         // must resolve to an error state rather than reject the IPC call.
         return stored
-          ? await verifyAndActivate(stored, { removeRejectedProfile: true })
+          ? await verifyAndActivate(stored)
           : {
               status: "error",
               code: "invalid-url",
@@ -615,8 +632,8 @@ export function createArchiveSessionService(
       verificationController?.abort();
       verificationGeneration += 1;
       try {
-        if (profileId) {
-          await repository.remove(profileId);
+        if (profileId && activeUser) {
+          await repository.signOut(profileId, activeUser.id);
         }
       } catch {
         return secureStorageError();

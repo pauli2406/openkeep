@@ -32,6 +32,17 @@ export interface StoredDesktopStateV1 {
   lastActiveProfileId: string | null;
   profiles: Record<string, ArchiveProfile>;
   credentialBlobs: Record<string, string>;
+  /**
+   * Signed-out profiles by ID. Added after version 1 shipped, so it is optional
+   * in the file; a version that does not know it ignores it.
+   */
+  signedOutProfiles: Record<string, SignedOutProfile>;
+}
+
+/** What is needed to recognize the same account's next sign-in. */
+export interface SignedOutProfile {
+  archiveUrl: string;
+  userId: string;
 }
 
 export interface DesktopStorageSnapshot {

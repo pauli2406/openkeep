@@ -618,7 +618,10 @@ confirmation. Clearing under an open offline session ends the session. The
 cache's lifetime is bound to its profile: removal, a repoint to a different
 server, and archive-rejected credentials all delete the whole per-profile cache
 directory (including via the reconnect loop's rejection path), while sign-out
-keeps it — the profile still exists and its copy waits for the next sign-in.
+keeps it. Signing out deletes the profile and its credentials but remembers
+the profile ID with the server address and user ID; the same user's next sign-in
+to that server gets the ID back, and with it the offline copy, watch folders, and
+pending imports. Another user on the same server gets a new profile.
 Every deletion is local by construction; nothing in the cache layer can reach
 an archive.
 

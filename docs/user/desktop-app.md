@@ -506,8 +506,8 @@ The copy's lifetime follows its profile. Removing a profile, pointing it at a
 different server, or having its credentials rejected by the archive deletes
 its offline copy along with the profile — cached documents never remain
 readable after the credentials that fetched them are gone. Signing out keeps
-the copy: the profile still exists, and the copy is waiting for the next
-sign-in. Documents never leave the managed copy — previews and downloads you
+the copy: when the same account signs in to the same server address again, it
+finds its offline copy and watch folders as they were. Documents never leave the managed copy — previews and downloads you
 explicitly save are the only files written elsewhere, and only where you
 choose.
 
