@@ -27,6 +27,7 @@ import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { api, authFetch } from "@/lib/api";
+import { isDocumentProcessing } from "@/lib/document-processing";
 import {
   useHostImports,
   type HostImportDelivery,
@@ -57,6 +58,8 @@ interface QueuedFile {
   pageCount: number | null;
   /** set when the same content was already in the archive (#92) */
   duplicateOfId?: string;
+  /** A retry is being requested; until it is queued the document still reads as failed. */
+  requeueing?: boolean;
   errorMessage?: string;
 }
 
@@ -294,17 +297,19 @@ function ImportPage() {
         await uploadOne(item);
         return;
       }
-      patch(item.id, { stage: "ocr", errorMessage: undefined });
+      patch(item.id, { stage: "ocr", errorMessage: undefined, requeueing: true });
       try {
         const response = await authFetch(
           `/api/documents/${item.documentId}/reprocess`,
           { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
         );
         if (!response.ok) throw new Error(await response.text());
+        patch(item.id, { requeueing: false });
       } catch (err) {
         patch(item.id, {
           stage: "failed",
           errorMessage: err instanceof Error ? err.message : t("import.failed"),
+          requeueing: false,
         });
       }
     },
@@ -410,7 +415,7 @@ function ImportPage() {
   useEffect(() => {
     const interval = setInterval(async () => {
       const inFlight = queueRef.current.filter(
-        (item) => item.documentId && !isFinished(item.stage),
+        (item) => item.documentId && !item.requeueing && !isFinished(item.stage),
       );
       if (inFlight.length === 0) return;
       await Promise.all(
@@ -425,8 +430,12 @@ function ImportPage() {
               documentType: { name: string } | null;
               metadata?: { pageCount?: number };
               lastProcessingError: string | null;
+              latestProcessingJob: { status: string } | null;
             };
-            if (doc.status === "failed") {
+            // The status keeps the last outcome until the worker takes the queued job.
+            if (isDocumentProcessing(doc)) {
+              patch(item.id, { stage: doc.status === "processing" ? "extract" : "ocr" });
+            } else if (doc.status === "failed") {
               patch(item.id, {
                 stage: "failed",
                 errorMessage: doc.lastProcessingError ?? t("import.failed"),
@@ -446,8 +455,6 @@ function ImportPage() {
                 needsReview: doc.reviewStatus === "pending",
                 pageCount: doc.metadata?.pageCount ?? null,
               });
-            } else if (doc.status === "processing") {
-              patch(item.id, { stage: "extract" });
             }
           } catch {
             // transient poll failure — keep the current stage
