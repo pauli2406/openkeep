@@ -10,6 +10,7 @@ import {
   type ArchiveProfileWithCredentials,
   type CredentialCipher,
   type DesktopStorageSnapshot,
+  type SignedOutProfile,
   type StorageFileSystem,
   type StoredDesktopStateV1,
 } from "./types";
@@ -60,6 +61,7 @@ function emptyState(): StoredDesktopStateV1 {
     lastActiveProfileId: null,
     profiles: {},
     credentialBlobs: {},
+    signedOutProfiles: {},
   };
 }
 
@@ -146,6 +148,22 @@ function parseProfile(value: unknown, expectedId: string): ArchiveProfile {
   };
 }
 
+function parseSignedOutProfiles(value: unknown): Record<string, SignedOutProfile> {
+  const parsed: Record<string, SignedOutProfile> = {};
+  if (!isRecord(value)) return parsed;
+  for (const [id, entry] of Object.entries(value)) {
+    if (
+      UUID_PATTERN.test(id) &&
+      isRecord(entry) &&
+      isSafeArchiveUrl(entry.archiveUrl) &&
+      typeof entry.userId === "string"
+    ) {
+      parsed[id] = { archiveUrl: entry.archiveUrl, userId: entry.userId };
+    }
+  }
+  return parsed;
+}
+
 function parseState(serialized: string): StoredDesktopStateV1 {
   let value: unknown;
   try {
@@ -193,6 +211,7 @@ function parseState(serialized: string): StoredDesktopStateV1 {
     lastActiveProfileId,
     profiles: parsedProfiles,
     credentialBlobs: credentialBlobs as Record<string, string>,
+    signedOutProfiles: parseSignedOutProfiles(value.signedOutProfiles),
   };
 }
 
@@ -385,6 +404,7 @@ export class ProfileStorage {
 
     state.profiles[id] = profile;
     state.credentialBlobs[id] = Buffer.from(encrypted).toString("base64");
+    delete state.signedOutProfiles[id];
     state.lastActiveProfileId = id;
     await this.#writeState(state);
 
@@ -451,14 +471,45 @@ export class ProfileStorage {
     if (!(profileId in state.profiles)) {
       return;
     }
+    await this.#dropProfile(state, profileId);
+  }
 
+  /** Deletes the credentials but remembers the ID for the next sign-in. */
+  async signOutProfile(profileId: string, userId: string): Promise<void> {
+    assertValidProfileId(profileId);
+    const state = await this.#readState();
+    const profile = state.profiles[profileId];
+    if (profile === undefined) {
+      return;
+    }
+    state.signedOutProfiles[profileId] = { archiveUrl: profile.archiveUrl, userId };
+    await this.#dropProfile(state, profileId);
+  }
+
+  /** The most recently signed-out profile of this user on this server. */
+  async findSignedOutProfile(
+    archiveUrl: string,
+    userId: string,
+  ): Promise<string | null> {
+    const normalizedUrl = normalizeArchiveUrl(archiveUrl);
+    const { signedOutProfiles } = await this.#readState();
+    const matches = Object.entries(signedOutProfiles).filter(
+      ([, entry]) => entry.archiveUrl === normalizedUrl && entry.userId === userId,
+    );
+    return matches.at(-1)?.[0] ?? null;
+  }
+
+  async #dropProfile(state: StoredDesktopStateV1, profileId: string): Promise<void> {
     delete state.profiles[profileId];
     delete state.credentialBlobs[profileId];
     if (state.lastActiveProfileId === profileId) {
       state.lastActiveProfileId = null;
     }
 
-    if (Object.keys(state.profiles).length === 0) {
+    if (
+      Object.keys(state.profiles).length === 0 &&
+      Object.keys(state.signedOutProfiles).length === 0
+    ) {
       try {
         await this.#fileSystem.unlink(this.#filePath);
       } catch (error) {

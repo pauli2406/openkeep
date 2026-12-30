@@ -246,6 +246,18 @@ export function DashboardScreen() {
   const completeMutation = useMutation({
     mutationFn: async (document: ArchiveDocument) => {
       setBusyTaskId(document.id);
+      // The review first: completing the task takes it off this screen, and a
+      // review that failed to resolve would go unnoticed.
+      if (document.reviewStatus === "pending") {
+        const resolved = await auth.authFetch(`/api/documents/${document.id}/review/resolve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (!resolved.ok) {
+          throw new Error(await responseToMessage(resolved));
+        }
+      }
       const response = await auth.authFetch(`/api/documents/${document.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -254,16 +266,9 @@ export function DashboardScreen() {
       if (!response.ok) {
         throw new Error(await responseToMessage(response));
       }
-      // Resolve the review too, when there is one to resolve.
-      if (document.reviewStatus === "pending") {
-        await auth.authFetch(`/api/documents/${document.id}/review/resolve`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        });
-      }
     },
-    onSuccess: async () => {
+    onSettled: async () => {
+      // On an error too: the review may already be resolved.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["documents"] }),
@@ -271,8 +276,8 @@ export function DashboardScreen() {
         // mounted, so its queue has to hear about it.
         queryClient.invalidateQueries({ queryKey: ["review"] }),
       ]);
+      setBusyTaskId(null);
     },
-    onSettled: () => setBusyTaskId(null),
   });
 
   const allTasks = useMemo(

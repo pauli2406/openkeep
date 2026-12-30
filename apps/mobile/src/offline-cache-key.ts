@@ -50,10 +50,9 @@ function keyNameFor(scope: string) {
 /**
  * The key for `scope`, minted on first use.
  *
- * `recreated` reports that a key existed and was unusable — a keystore reset, a
- * restored backup on a new device. The ciphertext it protected is unrecoverable,
- * so the caller starts an empty cache rather than retrying a database it can
- * never open.
+ * `recreated` reports that a stored value was there but is no key. The ciphertext
+ * it protected is unrecoverable, so the caller starts an empty cache rather than
+ * retrying a database it can never open.
  */
 export async function loadOrCreateCacheKey({
   scope,
@@ -75,15 +74,10 @@ export async function loadOrCreateCacheKey({
   }
 
   const name = keyNameFor(scope);
-  let existing: string | null = null;
-  let readFailed = false;
-  try {
-    existing = await store.getItemAsync(name);
-  } catch {
-    // A key that cannot be read is a key that is gone, as far as the data it
-    // protected is concerned.
-    readFailed = true;
-  }
+  // A read that throws passes through. `expo-secure-store` answers null for a key
+  // that is gone; it throws while the keystore cannot answer, as on a device that
+  // is still locked. The key is then intact, and so is the copy it opens.
+  const existing = await store.getItemAsync(name);
 
   if (isValidKey(existing)) {
     return { key: existing, recreated: false };
@@ -99,5 +93,5 @@ export async function loadOrCreateCacheKey({
 
   // A key that was present but unusable means the old ciphertext is lost; a
   // first-run mint is not a recreation.
-  return { key, recreated: readFailed || existing !== null };
+  return { key, recreated: existing !== null };
 }

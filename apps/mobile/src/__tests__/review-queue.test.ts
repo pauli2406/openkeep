@@ -281,6 +281,20 @@ describe("the fields to confirm", () => {
     // No entry for this field: the document's overall score says nothing about it.
     expect(fieldAttention(document, "issueDate", "2026-02-27")).toBeNull();
   });
+
+  it("judge the correspondent and the type by the steps that chose them", () => {
+    const document = doc({
+      metadata: {
+        intelligence: {
+          routing: { confidence: 0.4 },
+          correspondentResolution: { confidence: 0.95 },
+          extraction: { fieldConfidence: { correspondentName: 0.5 } },
+        },
+      },
+    } as unknown as Partial<ArchiveDocument>);
+    expect(fieldAttention(document, "documentTypeId", "t-1")).toBe("low");
+    expect(fieldAttention(document, "correspondentId", "c-1")).toBeNull();
+  });
 });
 
 describe("reasons in words", () => {

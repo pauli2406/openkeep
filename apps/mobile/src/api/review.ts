@@ -178,7 +178,7 @@ export function seedForm(document: ArchiveDocument): ReviewForm {
 }
 
 /**
- * Amber when the value is missing or its extraction confidence is low. Per field
+ * Amber when the value is missing or the pipeline was unsure of it. Per field
  * only: the document-level score is not a substitute, and a field without an entry
  * counts as fine.
  */
@@ -190,10 +190,18 @@ export function fieldAttention(
   if (!value.trim()) {
     return "missing";
   }
-  const confidences = document.metadata?.intelligence?.extraction?.fieldConfidence;
-  // The extractor reports `correspondentName`; older records say `correspondent`.
-  const base = key.replace(/Id$/, "");
-  const confidence = confidences?.[base] ?? confidences?.[`${base}Name`];
+  const intelligence = document.metadata?.intelligence;
+  const extracted = intelligence?.extraction?.fieldConfidence;
+  // The two choices are not extracted fields: resolving and routing score them.
+  const confidence =
+    key === "correspondentId"
+      ? (intelligence?.correspondentResolution?.confidence ??
+        extracted?.correspondentName ??
+        // Older records.
+        extracted?.correspondent)
+      : key === "documentTypeId"
+        ? intelligence?.routing?.confidence
+        : extracted?.[key];
   return typeof confidence === "number" && confidence < 0.7 ? "low" : null;
 }
 

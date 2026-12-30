@@ -49,6 +49,7 @@ function createRepository(
     initialActiveProfileId === undefined
       ? storedProfiles[0]?.profile.id ?? null
       : initialActiveProfileId;
+  const signedOut = new Map<string, { serverUrl: string; userId: string }>();
   const repository: ArchiveProfileRepository = {
     assertSecureStorageAvailable: vi.fn(async () => {}),
     snapshot: vi.fn(async () => ({
@@ -80,6 +81,19 @@ function createRepository(
       if (lastActiveProfileId === profileId) {
         lastActiveProfileId = [...profiles.keys()][0] ?? null;
       }
+    }),
+    signOut: vi.fn(async (profileId, userId) => {
+      signedOut.set(profileId, {
+        serverUrl: profiles.get(profileId)!.profile.serverUrl,
+        userId,
+      });
+      profiles.delete(profileId);
+    }),
+    findSignedOut: vi.fn(async (serverUrl, userId) => {
+      const match = [...signedOut].find(
+        ([, entry]) => entry.serverUrl === serverUrl && entry.userId === userId,
+      );
+      return match?.[0] ?? null;
     }),
   };
   return repository;
@@ -474,8 +488,68 @@ describe("desktop archive session", () => {
       status: "disconnected",
       reason: "signed-out",
     });
-    expect(repository.remove).toHaveBeenCalledWith(storedSession.profile.id);
+    expect(repository.signOut).toHaveBeenCalledWith(storedSession.profile.id, user.id);
     expect(active.getActiveSession()).toBeNull();
+  });
+
+  it.each([
+    ["the same user", user, storedSession.profile.id],
+    [
+      "another user",
+      { ...user, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+      "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    ],
+  ])("gives the next sign-in of %s its profile ID", async (_who, nextUser, expectedId) => {
+    const repository = createRepository(storedSession);
+    const service = createArchiveSessionService(
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(health))
+        .mockResolvedValueOnce(jsonResponse(user))
+        .mockResolvedValueOnce(jsonResponse(health))
+        .mockResolvedValueOnce(jsonResponse(nextUser)),
+      repository,
+      () => "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    );
+    await service.restore();
+    await service.signOut();
+    await expect(
+      service.connect({
+        serverUrl: storedSession.profile.serverUrl,
+        apiToken: "openkeep_new_token",
+      }),
+    ).resolves.toMatchObject({ status: "connected", profile: { id: expectedId } });
+  });
+
+  it("reports a rejected profile on every path that removes one", async () => {
+    const rejected = siblingSession(
+      "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "Revoked",
+      "https://revoked.example.com",
+    );
+    const denied = () =>
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(health))
+        .mockResolvedValueOnce(jsonResponse({}, 401));
+    const onRejected = vi.fn(async () => undefined);
+
+    // The tray, a notification, and the chooser.
+    await createArchiveSessionService(
+      denied(),
+      createRepository([storedSession, rejected]),
+      () => "unused",
+      onRejected,
+    ).activate(rejected.profile.id);
+    // Startup and retry.
+    await createArchiveSessionService(
+      denied(),
+      createRepository(rejected),
+      () => "unused",
+      onRejected,
+    ).restore();
+
+    expect(onRejected.mock.calls).toEqual([[rejected.profile.id], [rejected.profile.id]]);
   });
 
   it("aborts active archive work without deleting the profile during process cleanup", async () => {

@@ -141,6 +141,57 @@ describe("upgrading an install that predates the date columns", () => {
   });
 });
 
+describe("an upgrade that was cut short", () => {
+  it("leaves nothing behind when a step fails", async () => {
+    const db = createTestDatabase();
+    await seedExistingInstall(db);
+
+    await expect(
+      migrateOfflineCache(db, {
+        migrations: [
+          {
+            to: 2,
+            apply: async (database) => {
+              await database.execAsync("ALTER TABLE cached_documents ADD COLUMN holder_name TEXT");
+              throw new Error("killed");
+            },
+          },
+        ],
+        targetVersion: 2,
+      }),
+    ).rejects.toThrow("killed");
+
+    const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(cached_documents)");
+    expect(columns.map((column) => column.name)).not.toContain("holder_name");
+    expect(await version(db)).toBe(0);
+  });
+
+  it("heals a current table that never got its version", async () => {
+    const db = await atVersion(0);
+    await expect(migrateOfflineCache(db)).resolves.toMatchObject({ discarded: false });
+    expect(await version(db)).toBe(OFFLINE_CACHE_SCHEMA_VERSION);
+  });
+
+  it("heals a table that got only some of the date columns", async () => {
+    const db = createTestDatabase();
+    const document = await seedExistingInstall(db);
+    await db.execAsync("ALTER TABLE cached_documents ADD COLUMN issue_date TEXT");
+
+    const store = createOfflineMetadataStore({ openDatabase: async () => db });
+    const page = await store.searchCachedDocuments({ year: 2026 });
+
+    expect(page.items.map((item) => item.id)).toEqual([document.id]);
+  });
+
+  it("is not stopped by a row whose document is damaged", async () => {
+    const db = createTestDatabase();
+    await seedExistingInstall(db);
+    await db.execAsync("UPDATE cached_documents SET document_json = '{'");
+
+    await expect(migrateOfflineCache(db)).resolves.toMatchObject({ discarded: false });
+  });
+});
+
 describe("the migration chain", () => {
   it("runs the steps a database is behind, in order, and no others", async () => {
     const db = await atVersion(1);

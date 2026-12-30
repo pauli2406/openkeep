@@ -536,6 +536,21 @@ describe("read-through observer", () => {
     await expect(observed.json()).resolves.toMatchObject({ id: DOC_ID });
   });
 
+  it("delivers a download while the copy is being cleared", async () => {
+    const { store } = await createOpenStore();
+    await store.close();
+    const reportError = vi.fn();
+
+    const observed = createOfflineReadThrough({ store, reportError }).observe(
+      "GET",
+      `/api/documents/${DOC_ID}/download`,
+      new Response("%PDF-1.7", { status: 200 }),
+    );
+
+    await expect(observed.text()).resolves.toBe("%PDF-1.7");
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
   it("passes failed responses through untouched", async () => {
     const store = {
       upsertDocument: vi.fn(),

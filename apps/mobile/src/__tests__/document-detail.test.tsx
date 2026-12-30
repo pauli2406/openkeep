@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { downloadDocumentToFile, downloadFilename } from "../api/document";
 import { useDocumentQa, type QaAnsweredTurn } from "../hooks/useDocumentQa";
 import type { ArchiveDocument } from "../lib";
+import { storedSummary } from "../screens/document-detail/IntelligenceTab";
 import {
   buildDocumentPatch,
   citationForLink,
@@ -54,6 +55,10 @@ describe("downloadFilename", () => {
     ).toBe("Vertrag.docx");
   });
 
+  it("names an iPhone photo by its own type", () => {
+    expect(downloadFilename("Beleg", "image/heic")).toBe("Beleg.heic");
+  });
+
   it("does not double an extension the title already has, in any spelling", () => {
     expect(downloadFilename("rechnung.PDF", "application/pdf")).toBe("rechnung.pdf");
     expect(downloadFilename("scan.jpeg", "image/jpeg")).toBe("scan.jpg");
@@ -89,6 +94,31 @@ describe("downloadFilename", () => {
     const name = downloadFilename("ü".repeat(300), "application/pdf");
     expect(name.endsWith(".pdf")).toBe(true);
     expect(Buffer.byteLength(name, "utf8")).toBeLessThanOrEqual(204);
+  });
+});
+
+describe("the stored summary", () => {
+  const processed = { value: "Old", provider: "openai", model: "a" };
+  const at = (metadata: unknown) => storedSummary({ metadata } as ArchiveDocument);
+
+  it("is the one generated on request, when that came later", () => {
+    expect(
+      at({
+        intelligence: { summary: processed },
+        summary: "New",
+        summaryProvider: "anthropic",
+        summaryModel: "b",
+        summaryGeneratedAt: "2026-03-04T09:00:00.000Z",
+      }),
+    ).toEqual({ text: "New", provider: "anthropic", model: "b" });
+  });
+
+  it("is the pipeline's when none was generated since", () => {
+    expect(at({ intelligence: { summary: processed }, summary: "Old" })).toEqual({
+      text: "Old",
+      provider: "openai",
+      model: "a",
+    });
   });
 });
 

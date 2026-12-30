@@ -58,5 +58,10 @@ export function createArchiveProfileRepository(
     },
 
     remove: (profileId) => storage.deleteProfile(profileId),
+
+    signOut: (profileId, userId) => storage.signOutProfile(profileId, userId),
+
+    findSignedOut: (serverUrl, userId) =>
+      storage.findSignedOutProfile(serverUrl, userId),
   };
 }

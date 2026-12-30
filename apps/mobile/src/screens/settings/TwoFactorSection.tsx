@@ -97,6 +97,8 @@ export function TwoFactorSection() {
   }
 
   function closeEnroll() {
+    // The answer to a running request carries the recovery codes, shown only once.
+    if (busy && !recoveryCodes) return;
     setEnrollOpen(false);
     setSetup(null);
     setRecoveryCodes(null);

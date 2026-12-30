@@ -222,6 +222,10 @@ export type DocumentMetadata = {
   email?: { from?: string; subject?: string | null; receivedAt?: string | null };
   // Legacy/simple fields (kept for backward compatibility)
   summary?: string;
+  /** Set when the summary was generated on request, after the last processing run. */
+  summaryGeneratedAt?: string;
+  summaryProvider?: string | null;
+  summaryModel?: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -875,6 +879,13 @@ function exportsDirectory() {
   return `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}exports/`;
 }
 
+export function deleteFile(uri: string) {
+  return FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+}
+
+/** Earlier releases wrote these straight into the cache directory and left them there. */
+const STRAY_EXPORT = /^openkeep-(preview|share)-/;
+
 /**
  * Decrypted copies handed to the share sheet live in one folder, so they can be
  * removed: the share sheet gives no reliable moment to delete a file after use, so
@@ -882,6 +893,12 @@ function exportsDirectory() {
  */
 export async function purgeExports() {
   await FileSystem.deleteAsync(exportsDirectory(), { idempotent: true });
+  const directory = FileSystem.cacheDirectory;
+  if (!directory) return;
+  const names = await FileSystem.readDirectoryAsync(directory);
+  await Promise.all(
+    names.filter((name) => STRAY_EXPORT.test(name)).map((name) => deleteFile(`${directory}${name}`)),
+  );
 }
 
 export async function saveDownloadToFile(response: Response, filename: string) {

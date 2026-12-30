@@ -22,7 +22,18 @@ export type OfflineDatabase = {
   runAsync(source: string, ...params: OfflineSqlParam[]): Promise<unknown>;
   getFirstAsync<T>(source: string, ...params: OfflineSqlParam[]): Promise<T | null>;
   getAllAsync<T>(source: string, ...params: OfflineSqlParam[]): Promise<T[]>;
+  /** Lets go of the file after a failed open, so that a retry starts clean. */
+  close?(): void;
 };
+
+/** The database could not be opened or brought to the current shape. */
+export class OfflineDatabaseOpenError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "OfflineDatabaseOpenError";
+    this.cause = cause;
+  }
+}
 
 export type CachedDocumentRecord = {
   document: ArchiveDocument;
@@ -91,7 +102,10 @@ const ORDER_COLUMNS: Record<CachedSortField, string> = {
   createdAt: "created_at",
   issueDate: "issue_date",
   dueDate: "due_date",
-  title: "title",
+  // Not a column of its own. A row whose JSON is damaged must reach the decoder
+  // that drops it, rather than fail the whole query here.
+  title:
+    "CASE WHEN json_valid(document_json) THEN json_extract(document_json, '$.title') END COLLATE NOCASE",
 };
 
 /**
@@ -128,14 +142,23 @@ export const OFFLINE_CACHE_MIGRATIONS: OfflineCacheMigration[] = [
     // Backfilled from `document_json`, which already holds these values — an
     // existing cache gains working date filters without re-downloading a thing.
     apply: async (db) => {
+      const present = new Set(
+        (
+          await db.getAllAsync<{ name: string }>("PRAGMA table_info(cached_documents)")
+        ).map((column) => column.name),
+      );
       for (const [column, field] of [
         ["issue_date", "issueDate"],
         ["due_date", "dueDate"],
         ["expiry_date", "expiryDate"],
       ] as const) {
-        await db.execAsync(`ALTER TABLE cached_documents ADD COLUMN ${column} TEXT`);
+        // Present when an earlier release was killed between creating the current
+        // table and recording its version.
+        if (!present.has(column)) {
+          await db.execAsync(`ALTER TABLE cached_documents ADD COLUMN ${column} TEXT`);
+        }
         await db.execAsync(
-          `UPDATE cached_documents SET ${column} = json_extract(document_json, '$.${field}')`,
+          `UPDATE cached_documents SET ${column} = json_extract(document_json, '$.${field}') WHERE json_valid(document_json)`,
         );
       }
       await db.execAsync(DATE_INDEXES);
@@ -144,7 +167,6 @@ export const OFFLINE_CACHE_MIGRATIONS: OfflineCacheMigration[] = [
 ];
 
 const SCHEMA_TABLE = `
-    PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS cached_documents (
       id TEXT PRIMARY KEY NOT NULL,
       document_json TEXT NOT NULL,
@@ -347,6 +369,9 @@ async function hasCacheTable(db: OfflineDatabase) {
  * IF NOT EXISTS` alone can never do this: on an existing database it is a
  * no-op, which is why a column added without a migration would silently never
  * appear.
+ *
+ * One transaction, version included: a kill half way leaves the database as it
+ * was, never a current table that still claims to be an old one.
  */
 export async function migrateOfflineCache(
   db: OfflineDatabase,
@@ -356,6 +381,24 @@ export async function migrateOfflineCache(
     // behaviour — order, and which steps are skipped — can be exercised.
     targetVersion = OFFLINE_CACHE_SCHEMA_VERSION,
   }: { migrations?: OfflineCacheMigration[]; targetVersion?: number } = {},
+) {
+  // Not possible inside a transaction.
+  await db.execAsync("PRAGMA journal_mode = WAL");
+  await db.execAsync("BEGIN IMMEDIATE");
+  try {
+    const result = await migrateWithin(db, migrations, targetVersion);
+    await db.execAsync("COMMIT");
+    return result;
+  } catch (error) {
+    await db.execAsync("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function migrateWithin(
+  db: OfflineDatabase,
+  migrations: OfflineCacheMigration[],
+  targetVersion: number,
 ) {
   const existing = await hasCacheTable(db);
   const recorded = await readSchemaVersion(db);
@@ -405,14 +448,30 @@ export function createOfflineMetadataStore({
 }) {
   let ready: Promise<OfflineDatabase> | null = null;
 
-  // Runs once per store rather than on every call, so a second open does no
-  // migration work.
-  function getDb() {
-    ready ??= (async () => {
-      const db = await openDatabase();
+  async function open() {
+    let db: OfflineDatabase | null = null;
+    try {
+      db = await openDatabase();
       await migrateOfflineCache(db, { migrations });
       return db;
-    })();
+    } catch (error) {
+      db?.close?.();
+      throw error instanceof SecureStoreUnavailableError
+        ? error
+        : new OfflineDatabaseOpenError(error);
+    }
+  }
+
+  // Runs once per store rather than on every call, so a second open does no
+  // migration work. A failure is not kept: the next call tries again.
+  function getDb() {
+    if (!ready) {
+      const opening = open();
+      ready = opening;
+      opening.catch(() => {
+        if (ready === opening) ready = null;
+      });
+    }
     return ready;
   }
 
@@ -1029,6 +1088,9 @@ const stores = new Map<string, OfflineMetadataStore>();
 let currentScope: string | null = null;
 
 export function setOfflineCacheScope(scope: string | null) {
+  if (scope !== currentScope) {
+    openError = null;
+  }
   currentScope = scope;
 }
 
@@ -1038,6 +1100,7 @@ export function resetOfflineStores() {
   currentScope = null;
   encryptionUnavailable = false;
   disabledReason = null;
+  openError = null;
 }
 
 /**
@@ -1060,6 +1123,13 @@ export function isOfflineCacheDisabled() {
  */
 export function offlineCacheDisabledReason() {
   return disabledReason;
+}
+
+let openError: string | null = null;
+
+/** Why the copy could not be opened just now. Unlike the above this may pass. */
+export function offlineCacheOpenError() {
+  return openError;
 }
 
 function store(): OfflineMetadataStore | null {
@@ -1101,12 +1171,22 @@ function safely<T>(use: (scoped: OfflineMetadataStore) => Promise<T>, fallback: 
   if (!scoped) {
     return Promise.resolve(fallback);
   }
-  return use(scoped).catch((error) => {
-    if (error instanceof SecureStoreUnavailableError) {
-      return fallback;
-    }
-    throw error;
-  });
+  return use(scoped).then(
+    (value) => {
+      openError = null;
+      return value;
+    },
+    (error) => {
+      if (error instanceof SecureStoreUnavailableError) {
+        return fallback;
+      }
+      if (error instanceof OfflineDatabaseOpenError) {
+        openError = error.message;
+        return fallback;
+      }
+      throw error;
+    },
+  );
 }
 
 const EMPTY_STATS = { documentCount: 0, fileStorageBytes: 0, lastCachedAt: null };
@@ -1190,7 +1270,10 @@ export function quarantinedCount() {
 }
 
 export function clearCachedDocumentRows() {
-  return safely((scoped) => scoped.clearCachedDocumentRows(), undefined);
+  return safely((scoped) => scoped.clearCachedDocumentRows(), undefined).then(() => {
+    // A copy that does not open still holds its documents: that is not cleared.
+    if (openError) throw new Error(openError);
+  });
 }
 
 export function buildCachedFacets() {

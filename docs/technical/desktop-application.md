@@ -490,8 +490,9 @@ and its history event share one write. An idle poll writes nothing.
 Failure handling distinguishes permanent from transient. A wrong format, an oversized
 file, or a 4xx other than 408/429 is recorded as failed and not retried until that
 file's size or modification time changes. An unreachable archive, a 5xx, a throttle,
-or a still-locked file is retried on later cycles up to a bounded attempt count, and
-only the first attempt is written to history so a long outage cannot flood it. A
+or a still-locked file is retried for as long as it takes, with a pause that doubles
+from five seconds to five minutes and ends early on a reconnect. Only the first
+attempt is written to history so a long outage cannot flood it. A
 missing or unreadable folder becomes that folder's reported state while the other
 folders keep working, and it recovers on its own when the folder returns.
 
@@ -584,8 +585,9 @@ Serving happens at the protocol proxy, mirroring how the cache is populated.
 While a profile is offline, its partition's `/api` traffic routes to an offline
 API handler that answers the read endpoints in the archive's own response
 shapes: the cached user for `/api/auth/me`; the documents list with query,
-correspondent, type, tag, status, review, year, and date-range filters plus
-date sorting; the review queue as pending cached documents; facets, the
+correspondent, type, tag, status, review, year, date-range, amount, and
+open-task filters plus date sorting (a category filter is refused, because a
+cached document does not carry its correspondent's category); the review queue as pending cached documents; facets, the
 timeline, Today's dashboard, and correspondent dossiers derived from the
 column index; keyword search over cached titles, taxonomy names, and OCR text
 (the one read-only POST, with matching blocks quoted and every result openable
@@ -616,7 +618,10 @@ confirmation. Clearing under an open offline session ends the session. The
 cache's lifetime is bound to its profile: removal, a repoint to a different
 server, and archive-rejected credentials all delete the whole per-profile cache
 directory (including via the reconnect loop's rejection path), while sign-out
-keeps it — the profile still exists and its copy waits for the next sign-in.
+keeps it. Signing out deletes the profile and its credentials but remembers
+the profile ID with the server address and user ID; the same user's next sign-in
+to that server gets the ID back, and with it the offline copy, watch folders, and
+pending imports. Another user on the same server gets a new profile.
 Every deletion is local by construction; nothing in the cache layer can reach
 an archive.
 

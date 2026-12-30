@@ -69,6 +69,17 @@ function matchesQuery(row: OfflineCacheColumns, needle: string): boolean {
     .some((value) => value.toLowerCase().includes(needle));
 }
 
+/**
+ * List filters the cached documents carry no data for. A cached document names
+ * its correspondent but not the correspondent's category.
+ */
+const UNANSWERABLE_FILTERS = ["categoryIds", "uncategorized"];
+
+function numberParam(url: URL, key: string): number | null {
+  const value = url.searchParams.get(key);
+  return value ? Number(value) : null;
+}
+
 export function createOfflineApiHandler({
   store,
   now = () => new Date(),
@@ -106,6 +117,9 @@ export function createOfflineApiHandler({
   }
 
   async function listDocuments(url: URL, reviewOnly = false): Promise<Response> {
+    if (UNANSWERABLE_FILTERS.some((key) => url.searchParams.has(key))) {
+      return readOnlyRefusal();
+    }
     const query = url.searchParams.get("query")?.trim().toLowerCase() ?? "";
     const correspondentSlug = url.searchParams.get("correspondentSlug");
     const correspondentIds = csv(url, "correspondentIds");
@@ -116,6 +130,9 @@ export function createOfflineApiHandler({
     const year = Number(url.searchParams.get("year")) || null;
     const dateFrom = url.searchParams.get("dateFrom");
     const dateTo = url.searchParams.get("dateTo");
+    const amountMin = numberParam(url, "amountMin");
+    const amountMax = numberParam(url, "amountMax");
+    const openTasksOnly = url.searchParams.get("openTasksOnly") === "true";
     const sort = url.searchParams.get("sort") ?? "createdAt";
     const direction = url.searchParams.get("direction") === "asc" ? 1 : -1;
     const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
@@ -154,6 +171,25 @@ export function createOfflineApiHandler({
         const day = date.slice(0, 10);
         return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
       });
+
+    if (openTasksOnly) rows = rows.filter((row) => row.dueDate !== null);
+
+    if (amountMin !== null || amountMax !== null || openTasksOnly) {
+      const matched: OfflineCacheColumns[] = [];
+      for (const row of rows) {
+        const document = (await store.loadRecord(row.id))?.document as
+          | { amount?: number | null; taskCompletedAt?: string | null }
+          | null
+          | undefined;
+        if (!document) continue;
+        const amount = document.amount ?? null;
+        if (amountMin !== null && (amount === null || amount < amountMin)) continue;
+        if (amountMax !== null && (amount === null || amount > amountMax)) continue;
+        if (openTasksOnly && document.taskCompletedAt) continue;
+        matched.push(row);
+      }
+      rows = matched;
+    }
 
     if (query) {
       const matched: OfflineCacheColumns[] = [];

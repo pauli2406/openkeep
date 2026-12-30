@@ -5,6 +5,7 @@ import {
 } from "./storage/atomic-json-file";
 import type {
   DesktopNotificationKind,
+  DesktopNotificationPreferenceInput,
   DesktopNotificationPreferences,
 } from "../shared/desktop-api";
 
@@ -33,6 +34,18 @@ const DEFAULT_NOTIFICATIONS: DesktopNotificationPreferences = {
   // Deadline reminders are opt-in, matching the rule of epic #249.
   deadlines: false,
 };
+
+/** Checks a preference a renderer sent, whose type is only a promise. */
+export function isNotificationPreferenceInput(
+  value: unknown,
+): value is DesktopNotificationPreferenceInput {
+  return (
+    isRecord(value) &&
+    typeof value.kind === "string" &&
+    Object.hasOwn(DEFAULT_NOTIFICATIONS, value.kind) &&
+    typeof value.enabled === "boolean"
+  );
+}
 
 const DEFAULT_STATE: DesktopLifecycleState = {
   closeBehavior: "tray",

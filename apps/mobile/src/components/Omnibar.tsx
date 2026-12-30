@@ -640,6 +640,14 @@ function CitationPreview({
     }
   };
 
+  // Another citation of the document on screen changes no layout.
+  useEffect(() => {
+    const offset = citedPage === null ? undefined : pageOffsets.current.get(citedPage);
+    if (offset !== undefined) {
+      scrollRef.current?.scrollTo({ y: offset, animated: false });
+    }
+  }, [citation, citedPage]);
+
   return (
     <View style={styles.flex}>
       <View style={styles.previewBar}>

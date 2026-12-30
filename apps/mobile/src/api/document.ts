@@ -15,6 +15,7 @@ import {
   type QaHistoryEntry,
   type TaxonomyOption,
 } from "../lib";
+import { knownExtension } from "../mime-extensions";
 
 export type AuthFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -131,31 +132,6 @@ export async function clearQaHistory(authFetch: AuthFetch, documentId: string) {
   await ensureOk(response);
 }
 
-const MIME_EXTENSIONS: Record<string, string> = {
-  "application/pdf": ".pdf",
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/gif": ".gif",
-  "image/webp": ".webp",
-  "image/bmp": ".bmp",
-  "image/tiff": ".tiff",
-  "image/svg+xml": ".svg",
-  "text/plain": ".txt",
-  "text/html": ".html",
-  "text/csv": ".csv",
-  "text/markdown": ".md",
-  "application/json": ".json",
-  "application/xml": ".xml",
-  "text/xml": ".xml",
-  "application/zip": ".zip",
-  "application/msword": ".doc",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-  "application/vnd.ms-excel": ".xls",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-  "video/mp4": ".mp4",
-  "audio/mpeg": ".mp3",
-};
-
 /** Spellings of one extension, so `scan.jpeg` does not become `scan.jpeg.jpg`. */
 const EXTENSION_ALIASES: Record<string, string[]> = {
   ".jpg": [".jpg", ".jpeg"],
@@ -179,7 +155,7 @@ export function downloadFilename(
   const extension =
     variant === "searchable"
       ? ".pdf"
-      : MIME_EXTENSIONS[mimeType.split(";")[0].trim().toLowerCase()];
+      : knownExtension(mimeType);
 
   const safe = (title ?? "")
     // Path separators and what the common file systems refuse.

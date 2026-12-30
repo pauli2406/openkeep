@@ -155,4 +155,33 @@ describe("desktop open-with host", () => {
       expect.objectContaining({ files: [expect.objectContaining({ name: "invoice.pdf" })] }),
     );
   });
+
+  it("offers the next batch after one was imported here", async () => {
+    window.history.replaceState({}, "", "/upload");
+    const second = { ...incoming(), id: "batch-two" };
+    const pending = vi
+      .fn<DesktopBridge["imports"]["pending"]>()
+      .mockResolvedValueOnce({ batches: [incoming(), second] })
+      .mockResolvedValue({ batches: [second] });
+    const desktop = bridge({ profiles: [home, work], pending });
+
+    render(
+      <DesktopImportHost
+        activeProfile={home}
+        bridge={desktop}
+        pipeline={{ publish: vi.fn() }}
+        navigateToImport={vi.fn()}
+      >
+        <main>Archive</main>
+      </DesktopImportHost>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: /home.*import here/i }));
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
+    await userEvent.click(await screen.findByRole("button", { name: /home.*import here/i }));
+    expect(desktop.imports.assign).toHaveBeenLastCalledWith({
+      batchId: "batch-two",
+      profileId: home.id,
+    });
+  });
 });

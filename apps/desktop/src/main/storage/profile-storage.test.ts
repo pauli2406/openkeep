@@ -506,4 +506,29 @@ describe("ProfileStorage", () => {
     ).rejects.toBeInstanceOf(SecureStorageUnavailableError);
     await expect(fs.stat(filePath)).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("remembers a signed-out profile without its credentials", async () => {
+    const filePath = await createTestPath();
+    const storage = new ProfileStorage({ filePath, cipher: xorCipher() });
+    const input = { id: PROFILE_ID, archiveUrl: "https://keep.example.test" };
+    await storage.saveProfile(input, { apiToken: API_TOKEN });
+    await storage.signOutProfile(PROFILE_ID, "user-1");
+
+    expect((await storage.snapshot()).profiles).toEqual([]);
+    expect(JSON.parse(await fs.readFile(filePath, "utf8"))).toMatchObject({
+      profiles: {},
+      credentialBlobs: {},
+    });
+    await expect(
+      storage.findSignedOutProfile("https://keep.example.test/", "user-1"),
+    ).resolves.toBe(PROFILE_ID);
+    await expect(
+      storage.findSignedOutProfile("https://keep.example.test", "user-2"),
+    ).resolves.toBeNull();
+
+    await storage.saveProfile(input, { apiToken: API_TOKEN });
+    await expect(
+      storage.findSignedOutProfile("https://keep.example.test", "user-1"),
+    ).resolves.toBeNull();
+  });
 });

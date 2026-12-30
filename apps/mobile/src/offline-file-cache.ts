@@ -27,25 +27,6 @@ export type OfflineFileSystem = {
 
 export type AuthFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
-const MIME_EXTENSIONS: Record<string, string> = {
-  "application/pdf": ".pdf",
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/gif": ".gif",
-  "image/webp": ".webp",
-  "image/bmp": ".bmp",
-  "image/tiff": ".tiff",
-  "text/plain": ".txt",
-  "text/html": ".html",
-  "text/csv": ".csv",
-  "application/json": ".json",
-  "application/xml": ".xml",
-};
-
-export function extensionForMime(mimeType: string) {
-  return MIME_EXTENSIONS[mimeType] ?? ".bin";
-}
-
 export function createExpoOfflineFileSystem(): OfflineFileSystem {
   return {
     rootDirectory: FileSystem.documentDirectory ?? FileSystem.cacheDirectory ?? "",

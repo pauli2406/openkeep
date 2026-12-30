@@ -392,6 +392,24 @@ describe("filtering, sorting, and paging by date", () => {
     ).toEqual(["März", "Januar", "Vorjahr"]);
   });
 
+  it("sorts by title without regard to case, damaged rows included", async () => {
+    const { store, database } = createStore();
+    for (const [index, title] of ["beta", "Alpha", "Gamma", "Kaputt"].entries()) {
+      await store.upsertCachedDocument(
+        testRecord(testDocument({ id: `aaaaaaaa-0000-4000-8000-00000000000${index}`, title })),
+      );
+    }
+    await database.runAsync(
+      "UPDATE cached_documents SET document_json = '{' WHERE id = ?",
+      "aaaaaaaa-0000-4000-8000-000000000003",
+    );
+
+    const titles = async (direction: "asc" | "desc") =>
+      (await store.searchCachedDocuments({ sort: "title", direction })).items.map((d) => d.title);
+    expect(await titles("asc")).toEqual(["Alpha", "beta", "Gamma"]);
+    expect(await titles("desc")).toEqual(["Gamma", "beta", "Alpha"]);
+  });
+
   it("puts a document with no due date last when sorting by due date, as the archive does", async () => {
     const store = await seeded();
     // SQLite would sort the NULL first ascending; Postgres sorts it last. The

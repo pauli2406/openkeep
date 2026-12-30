@@ -214,6 +214,38 @@ export function createOfflineCacheStore({
   let maxBytes = OFFLINE_CACHE_DEFAULT_MAX_BYTES;
   let writes = Promise.resolve();
   const fileWritesInFlight = new Map<string, Promise<void>>();
+  const recordTasks = new Map<string, Promise<unknown>>();
+  let closed = false;
+
+  /**
+   * Runs one task per document at a time. A record is read, changed, and
+   * rewritten whole, and the detail page's document, text, and history
+   * responses arrive together: unserialized, the last writer would drop what
+   * the others had just stored.
+   */
+  function serialized<T>(documentId: string, task: () => Promise<T>): Promise<T> {
+    const run = (recordTasks.get(documentId) ?? Promise.resolve()).then(task);
+    const settled = run
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .then(() => {
+        if (recordTasks.get(documentId) === settled) recordTasks.delete(documentId);
+      });
+    recordTasks.set(documentId, settled);
+    return run;
+  }
+
+  async function settle() {
+    while (fileWritesInFlight.size > 0 || recordTasks.size > 0) {
+      await Promise.allSettled([
+        ...fileWritesInFlight.values(),
+        ...recordTasks.values(),
+      ]);
+    }
+    await writes;
+  }
 
   async function readOptional(filePath: string): Promise<Buffer | null> {
     try {
@@ -328,7 +360,7 @@ export function createOfflineCacheStore({
   }
 
   function requireOpen() {
-    if (!key) {
+    if (!key || closed) {
       throw new Error("The offline cache is not open.");
     }
   }
@@ -456,61 +488,68 @@ export function createOfflineCacheStore({
       requireOpen();
       const extracted = extractCacheColumns(document);
       if (!extracted) return null;
-      const existing = columns.get(extracted.id);
-      const read = await readRecord(extracted.id);
-      const previous = read === "damaged" ? null : read;
-      await writeRecord(extracted.id, {
-        version: OFFLINE_CACHE_VERSION,
-        document,
-        text: previous?.text ?? null,
-        history: previous?.history ?? null,
+      return serialized(extracted.id, async () => {
+        const read = await readRecord(extracted.id);
+        const previous = read === "damaged" ? null : read;
+        await writeRecord(extracted.id, {
+          version: OFFLINE_CACHE_VERSION,
+          document,
+          text: previous?.text ?? null,
+          history: previous?.history ?? null,
+        });
+        // Read after the awaits: a file may have landed in the meantime.
+        const existing = columns.get(extracted.id);
+        columns.set(extracted.id, {
+          ...extracted,
+          cachedAt: now(),
+          lastViewedAt: now(),
+          hasDocument: true,
+          hasText: previous?.text != null,
+          hasHistory: previous?.history != null,
+          fileBytes: existing?.fileBytes ?? 0,
+          fileKind: existing?.fileKind ?? null,
+        });
+        await persistIndex();
+        return extracted.id;
       });
-      columns.set(extracted.id, {
-        ...extracted,
-        cachedAt: now(),
-        lastViewedAt: now(),
-        hasDocument: true,
-        hasText: previous?.text != null,
-        hasHistory: previous?.history != null,
-        fileBytes: existing?.fileBytes ?? 0,
-        fileKind: existing?.fileKind ?? null,
-      });
-      await persistIndex();
-      return extracted.id;
     },
 
     async attachText(documentId: string, text: unknown) {
       requireOpen();
-      const read = await readRecord(documentId);
-      const previous = read === "damaged" ? null : read;
-      await writeRecord(documentId, {
-        version: OFFLINE_CACHE_VERSION,
-        document: previous?.document ?? null,
-        text,
-        history: previous?.history ?? null,
+      await serialized(documentId, async () => {
+        const read = await readRecord(documentId);
+        const previous = read === "damaged" ? null : read;
+        await writeRecord(documentId, {
+          version: OFFLINE_CACHE_VERSION,
+          document: previous?.document ?? null,
+          text,
+          history: previous?.history ?? null,
+        });
+        const existing = columns.get(documentId);
+        if (existing) {
+          columns.set(documentId, { ...existing, hasText: true });
+          await persistIndex();
+        }
       });
-      const existing = columns.get(documentId);
-      if (existing) {
-        columns.set(documentId, { ...existing, hasText: true });
-        await persistIndex();
-      }
     },
 
     async attachHistory(documentId: string, history: unknown) {
       requireOpen();
-      const read = await readRecord(documentId);
-      const previous = read === "damaged" ? null : read;
-      await writeRecord(documentId, {
-        version: OFFLINE_CACHE_VERSION,
-        document: previous?.document ?? null,
-        text: previous?.text ?? null,
-        history,
+      await serialized(documentId, async () => {
+        const read = await readRecord(documentId);
+        const previous = read === "damaged" ? null : read;
+        await writeRecord(documentId, {
+          version: OFFLINE_CACHE_VERSION,
+          document: previous?.document ?? null,
+          text: previous?.text ?? null,
+          history,
+        });
+        const existing = columns.get(documentId);
+        if (existing) {
+          columns.set(documentId, { ...existing, hasHistory: true });
+          await persistIndex();
+        }
       });
-      const existing = columns.get(documentId);
-      if (existing) {
-        columns.set(documentId, { ...existing, hasHistory: true });
-        await persistIndex();
-      }
     },
 
     /**
@@ -519,7 +558,7 @@ export function createOfflineCacheStore({
      * searchable copy. Concurrent writes for one document collapse into the
      * first one.
      */
-    cacheFileStream(
+    async cacheFileStream(
       documentId: string,
       kind: OfflineCachedKind,
       body: ReadableStream<Uint8Array>,
@@ -539,6 +578,9 @@ export function createOfflineCacheStore({
         const temporaryPath = `${finalPath}.${createTemporaryId()}.tmp`;
         const { header, cipher, trailer } = createEncryptStream(key!);
         const sink = fileSystem.createWriteStream(temporaryPath);
+        // The write callbacks below carry the failure. The stream emits it as
+        // an event too, which without a listener would end the main process.
+        sink.on("error", () => undefined);
         const writeChunk = (chunk: Buffer) =>
           new Promise<void>((resolve, reject) => {
             sink.write(chunk, (error) => (error ? reject(error) : resolve()));
@@ -584,9 +626,11 @@ export function createOfflineCacheStore({
     async setUser(user: unknown) {
       requireOpen();
       if (!isRecord(user) || typeof user.id !== "string") return;
-      await writeSealedAtomically(
-        userPath,
-        Buffer.from(JSON.stringify({ version: OFFLINE_CACHE_VERSION, user })),
+      await serialized("user", () =>
+        writeSealedAtomically(
+          userPath,
+          Buffer.from(JSON.stringify({ version: OFFLINE_CACHE_VERSION, user })),
+        ),
       );
     },
 
@@ -606,18 +650,24 @@ export function createOfflineCacheStore({
     /** Sealed record back out; damage is quarantined on sight. */
     async loadRecord(documentId: string) {
       requireOpen();
-      const record = await readRecord(documentId);
-      if (record === "damaged") {
-        await dropDocument(documentId, "damaged");
-        return null;
-      }
-      return record;
+      return serialized(documentId, async () => {
+        const record = await readRecord(documentId);
+        if (record === "damaged") {
+          await dropDocument(documentId, "damaged");
+          return null;
+        }
+        return record;
+      });
     },
 
     /** The archive no longer has this document; neither should the copy. */
     async removeDocument(documentId: string) {
       requireOpen();
-      await dropDocument(documentId, "removed");
+      await serialized(documentId, async () => {
+        // A download still being written would put the file back afterwards.
+        await fileWritesInFlight.get(documentId)?.catch(() => undefined);
+        await dropDocument(documentId, "removed");
+      });
     },
 
     /**
@@ -701,8 +751,7 @@ export function createOfflineCacheStore({
      */
     async clear() {
       requireOpen();
-      await Promise.allSettled([...fileWritesInFlight.values()]);
-      await writes;
+      await settle();
       await removeDirectoryContents(recordsDir);
       await removeDirectoryContents(filesDir);
       for (const filePath of [indexPath, userPath, keyPath, settingsPath]) {
@@ -715,9 +764,16 @@ export function createOfflineCacheStore({
       await openStore();
     },
 
-    async idle() {
-      await writes;
-      await Promise.allSettled([...fileWritesInFlight.values()]);
+    idle: settle,
+
+    /**
+     * Ends the store for good: what already started is finished, anything
+     * later is refused. A deleted copy must not be written to by a response
+     * that was still on its way.
+     */
+    async close() {
+      closed = true;
+      await settle();
     },
   };
 }

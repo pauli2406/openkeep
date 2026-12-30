@@ -4,7 +4,8 @@
  * byte counts come from the response, and that two viewers opening one document
  * download it once.
  */
-import { createOfflineFileCache, extensionForMime } from "../offline-file-cache";
+import { extensionForMime } from "../mime-extensions";
+import { createOfflineFileCache } from "../offline-file-cache";
 import { createTestFileSystem, testDocument } from "./offline-test-doubles";
 
 /** `count` bytes of body; ASCII, so one character is one byte. */
@@ -60,6 +61,8 @@ describe("download", () => {
   it("names the file from the document's type, falling back to .bin", async () => {
     expect(extensionForMime("application/pdf")).toBe(".pdf");
     expect(extensionForMime("image/png")).toBe(".png");
+    expect(extensionForMime("image/heic")).toBe(".heic");
+    expect(extensionForMime("image/heif")).toBe(".heif");
     expect(extensionForMime("application/vnd.openkeep.unknown")).toBe(".bin");
   });
 

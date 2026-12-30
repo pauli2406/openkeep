@@ -23,9 +23,9 @@ import type {
 import {
   createExpoOfflineFileSystem,
   createOfflineFileCache,
-  extensionForMime,
   type AuthFetch,
 } from "./offline-file-cache";
+import { extensionForMime } from "./mime-extensions";
 import { createOfflineFileMaterializer } from "./offline-file-materializer";
 import {
   LEGACY_UNSCOPED_DATABASE,
@@ -46,6 +46,7 @@ import {
   isOfflineCacheDisabled,
   markCachedDocumentViewed,
   offlineCacheDisabledReason,
+  offlineCacheOpenError,
   quarantinedCount,
   readCachedFileBytes,
   removeCachedDocument,
@@ -119,6 +120,8 @@ type OfflineArchiveContextValue = {
     authFetch: AuthFetch,
     document: ArchiveDocument,
   ) => Promise<string>;
+  /** Announces a viewer, without which `ensureCachedFile` writes no file. */
+  holdCachedFile: (documentId: string) => void;
   releaseCachedFile: (documentId: string) => Promise<void>;
   loadCachedDocument: (documentId: string) => Promise<CachedDocumentRecord | null>;
   queryCachedDocuments: (options?: LoadDocumentsOptions) => Promise<SearchDocumentsResponse>;
@@ -135,6 +138,8 @@ type OfflineArchiveContextValue = {
    * reason. Saying so beats reporting an empty copy that is actually disabled.
    */
   cacheDisabledReason: string | null;
+  /** Set while the copy is on this device but could not be opened, with the reason. */
+  cacheOpenError: string | null;
 };
 
 const OfflineArchiveContext = createContext<OfflineArchiveContextValue | null>(null);
@@ -171,6 +176,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
   const [quarantinedRows, setQuarantinedRows] = useState(0);
   const [maxBytes, setMaxBytesState] = useState(OFFLINE_CACHE_DEFAULT_MAX_BYTES);
   const [cacheDisabledReason, setCacheDisabled] = useState<string | null>(null);
+  const [cacheOpenError, setCacheOpenError] = useState<string | null>(null);
 
   const refreshCacheSummary = useCallback(async () => {
     const stats = await getCacheStats();
@@ -198,6 +204,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
     setCacheSummary(next);
     setQuarantinedRows(quarantinedCount());
     setCacheDisabled(isOfflineCacheDisabled() ? offlineCacheDisabledReason() : null);
+    setCacheOpenError(offlineCacheOpenError());
     return next;
   }, [scope]);
 
@@ -365,7 +372,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
   /**
    * A URI the viewer can open. The bytes are decrypted into the scratch
    * directory for as long as the document is open — a viewer takes a path, not a
-   * buffer — and `releaseCachedFile` deletes that copy when it closes.
+   * buffer — and `releaseCachedFile` deletes that copy when the last one closes.
    */
   const ensureCachedFile = useCallback(async (
     authFetch: AuthFetch,
@@ -386,7 +393,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
      * So the bytes that were just downloaded are what gets written out, and
      * persisting them is a separate, best-effort step.
      */
-    let chunks = await readCachedFileBytes(document.id);
+    let chunks = await readCachedFileBytes(document.id).catch(() => []);
 
     if (chunks.length === 0) {
       const file = await fileCache.download(authFetch, document);
@@ -419,6 +426,8 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
     return materializer.materialize({ documentId: document.id, extension, chunks });
   }, [applyEviction, fileCache, refreshCacheSummary]);
 
+  const holdCachedFile = useCallback((documentId: string) => materializer.hold(documentId), []);
+
   /** Deletes the decrypted scratch copy; the encrypted original stays. */
   const releaseCachedFile = useCallback(async (documentId: string) => {
     await materializer.release(documentId);
@@ -450,6 +459,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       cacheSummary,
       cacheOpenedDocument,
       ensureCachedFile,
+      holdCachedFile,
       releaseCachedFile,
       loadCachedDocument,
       queryCachedDocuments: queryCachedDocumentsResponse,
@@ -458,6 +468,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       clearCachedDocuments,
       quarantinedCount: quarantinedRows,
       cacheDisabledReason,
+      cacheOpenError,
       maxBytes,
       setMaxBytes,
     }),
@@ -466,7 +477,9 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       cacheSummary,
       clearCachedDocuments,
       ensureCachedFile,
+      holdCachedFile,
       cacheDisabledReason,
+      cacheOpenError,
       isConnected,
       isReady,
       loadCachedDocument,

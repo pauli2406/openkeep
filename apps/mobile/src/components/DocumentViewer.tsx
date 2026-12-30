@@ -13,9 +13,10 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import FileViewer from "react-native-file-viewer";
 import Pdf, { type PdfRef } from "react-native-pdf";
-import { Buffer } from "buffer";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useI18n } from "../i18n";
+import { deleteFile, saveDownloadToFile } from "../lib";
+import { extensionForMime } from "../mime-extensions";
 import { createThemedStyles, radii, raisedShadow, useColors } from "../theme";
 import { fonts, text } from "../typography";
 import { IconTile, Skeleton } from "./layout";
@@ -85,24 +86,6 @@ function isText(mimeType: string) {
     mimeType === "application/json" ||
     mimeType === "application/xml"
   );
-}
-
-function extensionForMime(mimeType: string): string {
-  const map: Record<string, string> = {
-    "application/pdf": ".pdf",
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/gif": ".gif",
-    "image/webp": ".webp",
-    "image/bmp": ".bmp",
-    "image/tiff": ".tiff",
-    "text/plain": ".txt",
-    "text/html": ".html",
-    "text/csv": ".csv",
-    "application/json": ".json",
-    "application/xml": ".xml",
-  };
-  return map[mimeType] ?? "";
 }
 
 /**
@@ -314,6 +297,18 @@ export function DocumentViewer({
   const [textContent, setTextContent] = useState<string | null>(null);
   const lastLoadedUriRef = useRef<string | null>(null);
 
+  // A preview this view downloaded itself is a decrypted file that goes with it,
+  // also when the download is still running at that moment.
+  const previewUri = useRef<string | null>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (previewUri.current) void deleteFile(previewUri.current);
+    };
+  }, []);
+
   // PDF-specific state
   const pdfRef = useRef<PdfRef>(null);
   const [currentPage, setCurrentPage] = useState(page ?? 1);
@@ -390,14 +385,12 @@ export function DocumentViewer({
               throw new Error(`Download failed (${response.status})`);
             }
 
-            const arrayBuffer = await response.arrayBuffer();
-            const ext = extensionForMime(mimeType);
-            const nextUri = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}openkeep-preview-${documentId}${ext}`;
-            await FileSystem.writeAsStringAsync(
-              nextUri,
-              Buffer.from(arrayBuffer).toString("base64"),
-              { encoding: FileSystem.EncodingType.Base64 },
+            const nextUri = await saveDownloadToFile(
+              response,
+              `openkeep-preview-${documentId}${extensionForMime(mimeType)}`,
             );
+            previewUri.current = nextUri;
+            if (closed.current) await deleteFile(nextUri);
             return nextUri;
           })();
       if (!uri) {
@@ -495,13 +488,9 @@ export function DocumentViewer({
         `/api/documents/${documentId}/download`,
       );
       if (!response.ok) throw new Error(`Download failed (${response.status})`);
-      const arrayBuffer = await response.arrayBuffer();
-      const ext = extensionForMime(mimeType);
-      const uri = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}openkeep-share-${documentId}${ext}`;
-      await FileSystem.writeAsStringAsync(
-        uri,
-        Buffer.from(arrayBuffer).toString("base64"),
-        { encoding: FileSystem.EncodingType.Base64 },
+      const uri = await saveDownloadToFile(
+        response,
+        `openkeep-share-${documentId}${extensionForMime(mimeType)}`,
       );
       setFileState({ status: "ready", uri });
       await Sharing.shareAsync(uri);

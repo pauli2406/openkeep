@@ -165,6 +165,10 @@ export function OfflineArchiveScreen() {
         <Text style={styles.disabledNote}>
           {`${t("offline.disabled")} (${offline.cacheDisabledReason})`}
         </Text>
+      ) : offline.cacheOpenError ? (
+        <Text style={styles.disabledNote}>
+          {`${t("offline.openFailed")} (${offline.cacheOpenError})`}
+        </Text>
       ) : null}
 
       {offline.quarantinedCount > 0 ? (

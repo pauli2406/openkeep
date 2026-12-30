@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createDesktopLifecycleStateStore,
+  isNotificationPreferenceInput,
   type LifecycleStateFileSystem,
 } from "./lifecycle-state";
 
@@ -129,5 +130,16 @@ describe("desktop lifecycle state", () => {
       windowBounds: { x: 1, y: 2, width: 1000, height: 700 },
       profileRoutes: { profile: "openkeep://app/search?q=tax" },
     });
+  });
+});
+
+describe("notification preference input", () => {
+  it("accepts every kind the settings panel offers and nothing else", () => {
+    for (const kind of ["completed", "failed", "review", "deadlines"]) {
+      expect(isNotificationPreferenceInput({ kind, enabled: true })).toBe(true);
+    }
+    expect(isNotificationPreferenceInput({ kind: "toString", enabled: true })).toBe(false);
+    expect(isNotificationPreferenceInput({ kind: "review", enabled: "yes" })).toBe(false);
+    expect(isNotificationPreferenceInput(null)).toBe(false);
   });
 });

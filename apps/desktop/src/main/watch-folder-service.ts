@@ -22,7 +22,8 @@ import type {
 
 export const WATCH_FOLDER_SCAN_INTERVAL_MS = 5_000;
 export const WATCH_FOLDER_SETTLE_MS = 4_000;
-const MAX_UPLOAD_ATTEMPTS = 4;
+const RETRY_BASE_MS = 5_000;
+const RETRY_MAX_MS = 5 * 60_000;
 
 export type WatchFolderDirectoryEntry = {
   name: string;
@@ -114,7 +115,8 @@ export function createDesktopWatchFolderService({
   intervalMs?: number;
 }) {
   const observations = new Map<string, WatchFolderObservation>();
-  const attempts = new Map<string, number>();
+  /** Uploads that failed for a reason that can pass, and when to try again. */
+  const retries = new Map<string, { attempts: number; notBefore: number }>();
   /** Paths whose current size and modification time already failed for good. */
   const abandoned = new Map<string, { size: number; mtimeMs: number }>();
   const reported = new Set<string>();
@@ -222,6 +224,9 @@ export function createDesktopWatchFolderService({
     const dead = abandoned.get(filePath);
     if (dead && dead.size === stats.size && dead.mtimeMs === stats.mtimeMs) return;
 
+    const retry = retries.get(filePath);
+    if (retry && now() < retry.notBefore) return;
+
     const result = await uploader.upload({
       filePath,
       profileId,
@@ -229,7 +234,7 @@ export function createDesktopWatchFolderService({
     });
 
     if (result.status === "imported" || result.status === "duplicate") {
-      attempts.delete(filePath);
+      retries.delete(filePath);
       abandoned.delete(filePath);
       if (result.documentId) {
         onImported?.(profileId, {
@@ -257,21 +262,18 @@ export function createDesktopWatchFolderService({
     }
 
     if (result.status === "rejected") {
-      attempts.delete(filePath);
+      retries.delete(filePath);
       abandoned.set(filePath, { size: stats.size, mtimeMs: stats.mtimeMs });
       await record(profileId, folder.id, entry.name, "failed", result.message);
       return;
     }
 
-    const attempt = (attempts.get(filePath) ?? 0) + 1;
-    attempts.set(filePath, attempt);
-    if (attempt >= MAX_UPLOAD_ATTEMPTS) {
-      attempts.delete(filePath);
-      abandoned.set(filePath, { size: stats.size, mtimeMs: stats.mtimeMs });
-      await record(profileId, folder.id, entry.name, "failed", result.message);
-      return;
-    }
-    if (attempt === 1) {
+    const attempts = (retry?.attempts ?? 0) + 1;
+    retries.set(filePath, {
+      attempts,
+      notBefore: now() + Math.min(RETRY_BASE_MS * 2 ** (attempts - 1), RETRY_MAX_MS),
+    });
+    if (attempts === 1) {
       await record(profileId, folder.id, entry.name, "retrying", result.message);
     }
   }
@@ -280,7 +282,9 @@ export function createDesktopWatchFolderService({
     const profileId = connectedProfileId();
     if (!profileId) {
       // No connected archive: nothing is scanned, and nothing is lost. The
-      // next cycle after reconnection picks the folders up again.
+      // next cycle after reconnection picks the folders up again, without
+      // waiting out a delay that belonged to the outage.
+      for (const retry of retries.values()) retry.notBefore = 0;
       if (conditions.size > 0) {
         conditions.clear();
         changed = true;
@@ -432,6 +436,11 @@ export function createDesktopWatchFolderService({
         const prefix = `${folder.path}${path.sep}`;
         for (const key of [...observations.keys()]) {
           if (key.startsWith(prefix)) observations.delete(key);
+        }
+        for (const pending of [retries, abandoned]) {
+          for (const key of [...pending.keys()]) {
+            if (key.startsWith(prefix)) pending.delete(key);
+          }
         }
         for (const key of [...reported]) {
           if (key.startsWith(`${folderId}:`)) reported.delete(key);

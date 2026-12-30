@@ -58,6 +58,7 @@ export function adaptOpSqlite(db: DB): OfflineDatabase {
       const result = await db.execute(source, params as never[]);
       return ((result.rows ?? []) as OpRow[]) as T[];
     },
+    close: () => db.close(),
   };
 }
 
@@ -124,5 +125,24 @@ export async function openEncryptedDatabase({
   }
 
   const db = openDatabase({ name, encryptionKey: key });
-  return adaptOpSqlite(db);
+  try {
+    // Opening reads nothing yet; the first statement is what tests the key.
+    await db.execute("SELECT COUNT(*) FROM sqlite_master");
+    return adaptOpSqlite(db);
+  } catch (error) {
+    if (!isSealedWithAnotherKey(error)) {
+      db.close();
+      throw error;
+    }
+    // A keystore that lost its key without saying so, as after restoring a
+    // backup onto a new device: the file came along, the key did not. Same
+    // outcome as `recreated`, only noticed later.
+    db.delete();
+    return adaptOpSqlite(openDatabase({ name, encryptionKey: key }));
+  }
+}
+
+/** SQLite's words for a file the key does not decrypt. */
+function isSealedWithAnotherKey(error: unknown) {
+  return error instanceof Error && error.message.includes("file is not a database");
 }
