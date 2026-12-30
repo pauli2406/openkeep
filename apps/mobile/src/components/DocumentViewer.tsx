@@ -16,6 +16,7 @@ import Pdf, { type PdfRef } from "react-native-pdf";
 import { Buffer } from "buffer";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useI18n } from "../i18n";
+import { extensionForMime } from "../mime-extensions";
 import { createThemedStyles, radii, raisedShadow, useColors } from "../theme";
 import { fonts, text } from "../typography";
 import { IconTile, Skeleton } from "./layout";
@@ -85,24 +86,6 @@ function isText(mimeType: string) {
     mimeType === "application/json" ||
     mimeType === "application/xml"
   );
-}
-
-function extensionForMime(mimeType: string): string {
-  const map: Record<string, string> = {
-    "application/pdf": ".pdf",
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/gif": ".gif",
-    "image/webp": ".webp",
-    "image/bmp": ".bmp",
-    "image/tiff": ".tiff",
-    "text/plain": ".txt",
-    "text/html": ".html",
-    "text/csv": ".csv",
-    "application/json": ".json",
-    "application/xml": ".xml",
-  };
-  return map[mimeType] ?? "";
 }
 
 /**

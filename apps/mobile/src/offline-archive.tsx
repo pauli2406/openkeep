@@ -23,9 +23,9 @@ import type {
 import {
   createExpoOfflineFileSystem,
   createOfflineFileCache,
-  extensionForMime,
   type AuthFetch,
 } from "./offline-file-cache";
+import { extensionForMime } from "./mime-extensions";
 import { createOfflineFileMaterializer } from "./offline-file-materializer";
 import {
   LEGACY_UNSCOPED_DATABASE,
