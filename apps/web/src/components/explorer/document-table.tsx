@@ -1,10 +1,19 @@
 import type { ReactNode } from "react";
 import { useCallback, useRef } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, ChevronsUpDown, FileSearch } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  FileSearch,
+} from "lucide-react";
 import type { Document } from "@openkeep/types";
 import { DocumentProcessingIndicator } from "@/components/document-processing-indicator";
 import { CategoryDot } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -32,8 +41,11 @@ export type SortField = "issueDate" | "title" | "createdAt" | "dueDate";
 
 type Props = {
   documents: Document[];
-  /** The full match count, when the API returned only a page of it. */
-  total?: number;
+  /** How many documents match; `documents` is one page of them. */
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
   emptyLabel: string;
   selectedIds: string[];
   onSelectionChange: (ids: string[]) => void;
@@ -137,6 +149,9 @@ const openColumn = "hidden w-10 @3xl:table-cell";
 export function DocumentTable({
   documents,
   total,
+  page,
+  pageSize,
+  onPageChange,
   emptyLabel,
   selectedIds,
   onSelectionChange,
@@ -149,6 +164,7 @@ export function DocumentTable({
   // Anchored by id: a re-sort or filter changes indices under us.
   const lastClickedId = useRef<string | null>(null);
   const selected = new Set(selectedIds);
+  const firstRow = (page - 1) * pageSize + 1;
   const allSelected = documents.length > 0 && selectedIds.length === documents.length;
 
   const toggleRow = useCallback(
@@ -349,12 +365,35 @@ export function DocumentTable({
         </TableBody>
       </Table>
 
-      {total !== undefined && total > documents.length ? (
-        <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-          {t("explorer.showing")
-            .replace("{shown}", String(documents.length))
-            .replace("{total}", String(total))}
-        </p>
+      {total > documents.length ? (
+        <nav
+          aria-label={t("explorer.pages")}
+          className="flex items-center gap-2 border-t px-4 py-2"
+        >
+          <p className="num flex-1 text-xs text-muted-foreground">
+            {t("explorer.showing")
+              .replace("{shown}", `${firstRow}–${firstRow + documents.length - 1}`)
+              .replace("{total}", String(total))}
+          </p>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("explorer.previousPage")}
+            disabled={page <= 1}
+            onClick={() => onPageChange(page - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("explorer.nextPage")}
+            disabled={page * pageSize >= total}
+            onClick={() => onPageChange(page + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </nav>
       ) : null}
     </Card>
   );

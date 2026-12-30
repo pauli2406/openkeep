@@ -113,6 +113,54 @@ describe("dashboard smoke", () => {
     });
   });
 
+  it("keeps the task open and says why when its review cannot be resolved", async () => {
+    let completions = 0;
+    let failing: "review" | "task" | null = "review";
+    mockInsights();
+    server.use(
+      http.get(apiUrl("/api/documents"), () =>
+        HttpResponse.json(
+          makeSearchDocumentsResponse(
+            completions > 0 ? [] : [makeDocument({ title: "Invoice #389", dueDate: "2026-03-31" })],
+          ),
+        ),
+      ),
+      http.get(apiUrl("/api/documents/:id"), () =>
+        HttpResponse.json(makeDocument({ title: "Invoice #389", reviewStatus: "pending" })),
+      ),
+      http.get(apiUrl("/api/documents/:id/download"), () =>
+        HttpResponse.json({ message: "no preview" }, { status: 404 }),
+      ),
+      http.post(apiUrl("/api/documents/:id/review/resolve"), () =>
+        failing === "review"
+          ? HttpResponse.json({ message: "Review is locked" }, { status: 500 })
+          : HttpResponse.json(makeDocument({ reviewStatus: "resolved" })),
+      ),
+      http.patch(apiUrl("/api/documents/:id"), () => {
+        if (failing === "task") {
+          return HttpResponse.json({ message: "Task is locked" }, { status: 500 });
+        }
+        completions += 1;
+        return HttpResponse.json(makeDocument());
+      }),
+    );
+    const { user } = renderAuthenticatedApp({ route: "/" });
+    await screen.findByText("Needs review");
+    const confirm = screen.getByRole("button", { name: /confirm and file/i });
+
+    await user.click(confirm);
+    expect(await screen.findByText("Review is locked")).toBeInTheDocument();
+    expect(completions).toBe(0);
+
+    failing = "task";
+    await user.click(confirm);
+    expect(await screen.findByText("Task is locked")).toBeInTheDocument();
+
+    failing = null;
+    await user.click(confirm);
+    expect(await screen.findByText("Nothing needs you right now")).toBeInTheDocument();
+  });
+
   it("shows an error state and retries successfully", async () => {
     let shouldFail = true;
 

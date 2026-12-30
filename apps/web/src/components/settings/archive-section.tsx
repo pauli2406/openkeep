@@ -206,7 +206,12 @@ export function ArchiveOperationsSection() {
     watchResult?.summary.planned ?? 0;
   const watchProblemItems =
     watchResult?.items.filter(
-      (item) => item.action !== "imported" && item.action !== "duplicate",
+      (item) =>
+        item.action !== "imported" &&
+        item.action !== "duplicate" &&
+        // A dry run plans everything, including what a real scan would reject.
+        item.reason !== "would_import" &&
+        item.reason !== "would_skip_duplicate",
     ) ?? [];
   const watchReviewDocumentQueries = useQueries({
     queries: (watchResult?.items ?? [])

@@ -10,6 +10,7 @@ import {
   hasTokens,
   setApiFailureHandler,
   setTokens,
+  signOut,
 } from "@/lib/api";
 
 describe("API auth mode", () => {
@@ -123,6 +124,10 @@ describe("API auth mode", () => {
         expect(request.headers.has("authorization")).toBe(false);
         return new HttpResponse(null, { status: 401 });
       }),
+      http.post(apiUrl("/api/auth/logout"), () => {
+        requestAttempts += 1;
+        return HttpResponse.json({ success: true });
+      }),
       http.post(apiUrl("/api/auth/refresh"), () => {
         refreshAttempts += 1;
         return HttpResponse.json({
@@ -135,6 +140,7 @@ describe("API auth mode", () => {
     configureApiAuthMode("main-owned");
     setTokens("renderer-access", "renderer-refresh");
     clearTokens();
+    signOut();
     expect(hasTokens()).toBe(false);
     const response = await authFetch("/api/protected");
     const { response: clientResponse } = await api.GET("/api/health");

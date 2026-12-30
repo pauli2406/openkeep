@@ -155,6 +155,9 @@ export type TranslationKey =
   | "explorer.loadError"
   | "explorer.loadingDocuments"
   | "explorer.showing"
+  | "explorer.pages"
+  | "explorer.previousPage"
+  | "explorer.nextPage"
   | "explorer.countCategories"
   | "explorer.countCorrespondents"
   | "explorer.countMany"
@@ -830,6 +833,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "explorer.loadError": "Could not load the documents.",
     "explorer.loadingDocuments": "Loading documents",
     "explorer.showing": "Showing {shown} of {total}",
+    "explorer.pages": "Pages",
+    "explorer.previousPage": "Previous page",
+    "explorer.nextPage": "Next page",
     "explorer.countCategories": "{count} categories",
     "explorer.countCorrespondents": "{count} correspondents",
     "explorer.countMany": "{count} documents",
@@ -1507,6 +1513,9 @@ const messages: Record<AppLanguage, Record<TranslationKey, string>> = {
     "explorer.loadError": "Die Dokumente konnten nicht geladen werden.",
     "explorer.loadingDocuments": "Dokumente werden geladen",
     "explorer.showing": "{shown} von {total} angezeigt",
+    "explorer.pages": "Seiten",
+    "explorer.previousPage": "Vorherige Seite",
+    "explorer.nextPage": "Nächste Seite",
     "explorer.countCategories": "{count} Kategorien",
     "explorer.countCorrespondents": "{count} Korrespondenten",
     "explorer.countMany": "{count} Dokumente",

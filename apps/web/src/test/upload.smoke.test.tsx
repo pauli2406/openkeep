@@ -201,6 +201,54 @@ describe("upload smoke", () => {
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   });
 
+  it("follows a retried document that still reads as failed until the worker takes it", async () => {
+    let finishRequeue!: () => void;
+    const requeued = new Promise<void>((resolve) => (finishRequeue = resolve));
+    const job = makeDocument().latestProcessingJob!;
+    const failed = makeDocument({
+      status: "failed",
+      lastProcessingError: "OCR crashed",
+      latestProcessingJob: { ...job, status: "failed" },
+    });
+    let current = failed;
+    let reads = 0;
+    mockImportBasics();
+    server.use(
+      http.post(apiUrl("/api/documents"), () =>
+        HttpResponse.json({ id: failed.id, duplicateOf: null }, { status: 201 }),
+      ),
+      http.get(apiUrl("/api/documents/:id"), () => {
+        reads += 1;
+        return HttpResponse.json(current);
+      }),
+      http.post(apiUrl("/api/documents/:id/reprocess"), async () => {
+        await requeued;
+        current = { ...failed, latestProcessingJob: { ...job, status: "queued" } };
+        return HttpResponse.json({ queued: true });
+      }),
+    );
+    const { container, user } = renderAuthenticatedApp({ route: "/upload" });
+    await screen.findByRole("heading", { name: /import documents/i });
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(["scan"], "scan.pdf", { type: "application/pdf" })] },
+    });
+    expect(await screen.findByText("OCR crashed")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    // Long enough for a poll while the request is still open.
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    expect(screen.queryByText("OCR crashed")).not.toBeInTheDocument();
+
+    finishRequeue();
+    const readsBefore = reads;
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(screen.getByText("OCR")).toBeInTheDocument());
+    expect(screen.queryByText("OCR crashed")).not.toBeInTheDocument();
+
+    current = makeDocument({ status: "ready" });
+    expect(await screen.findByText("Filed as Invoice")).toBeInTheDocument();
+  });
+
   it("shows payload-too-large errors from the API", async () => {
     mockImportBasics();
     server.use(

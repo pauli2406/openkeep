@@ -180,6 +180,9 @@ it("takes over the lock of a tab that was closed while refreshing", async () => 
 
 describe("a refresh answer that arrives late", () => {
   it("does not sign a tab back in after a logout elsewhere", async () => {
+    server.use(
+      http.post(apiUrl("/api/auth/logout"), () => HttpResponse.json({ success: true })),
+    );
     storeSession(token(ANNA, "expired"), token(ANNA, "refresh"));
     const held = mockHeldRefresh(() =>
       HttpResponse.json({
@@ -212,6 +215,57 @@ describe("a refresh answer that arrives late", () => {
 
     expect(onAuthFailure).not.toHaveBeenCalled();
     expect(localStorage.getItem(REFRESH_KEY)).toBe(token(ANNA, "new-refresh"));
+  });
+});
+
+describe("signing out", () => {
+  function mockLogout() {
+    const revoked: string[] = [];
+    server.use(
+      http.post(apiUrl("/api/auth/logout"), async ({ request }) => {
+        revoked.push(((await request.json()) as { refreshToken: string }).refreshToken);
+        return HttpResponse.json({ success: true });
+      }),
+    );
+    return revoked;
+  }
+
+  it("revokes the session on the server", async () => {
+    const revoked = mockLogout();
+    storeSession(token(ANNA, "access"), token(ANNA, "refresh"));
+    const tab = await openTab();
+
+    tab.signOut();
+
+    expect(localStorage.getItem(ACCESS_KEY)).toBeNull();
+    expect(localStorage.getItem(REFRESH_KEY)).toBeNull();
+    await waitFor(() => expect(revoked).toEqual([token(ANNA, "refresh")]));
+  });
+
+  it("waits for a refresh on its way and revokes the token that one brings", async () => {
+    const revoked = mockLogout();
+    storeSession(token(ANNA, "expired"), token(ANNA, "refresh"));
+    const held = mockHeldRefresh(() =>
+      HttpResponse.json({
+        accessToken: token(ANNA, "late"),
+        refreshToken: token(ANNA, "late-refresh"),
+      }),
+    );
+    const tab = await openTab();
+    const pending = tab.authFetch("/api/protected");
+    await held.reached;
+
+    tab.signOut();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(revoked).toEqual([]);
+    held.release();
+
+    expect((await pending).status).toBe(401);
+    await waitFor(() =>
+      expect([...revoked].sort()).toEqual(
+        [token(ANNA, "late-refresh"), token(ANNA, "refresh")].sort(),
+      ),
+    );
   });
 });
 

@@ -72,6 +72,8 @@ To see the archive by who sends it, switch the `Documents` page to `Groups`.
 Use list view when you want to:
 
 - skim many documents quickly
+- page through longer lists with the arrows below the table; a selection and its
+  bulk actions cover the page on screen
 - sort by date or title — select a column heading to sort, and again to
   reverse it. The sort is part of the address, so a sorted view can be shared
 - inspect titles, badges, and extracted metadata

@@ -158,6 +158,40 @@ describe("review smoke", () => {
       ]);
     });
   });
+
+  it("shows how sure the type and correspondent are", async () => {
+    server.use(
+      http.get(apiUrl("/api/documents/review"), () =>
+        HttpResponse.json(
+          makeSearchDocumentsResponse([
+            makeDocument({
+              reviewStatus: "pending",
+              reviewReasons: ["classification_ambiguous"],
+              metadata: {
+                intelligence: {
+                  routing: { documentType: "invoice", confidence: 0.4 },
+                  correspondentResolution: { resolvedName: "Acme Corp", confidence: 0.95 },
+                  extraction: {
+                    fields: {},
+                    fieldConfidence: { correspondentName: 0.3, amount: 0.5 },
+                    fieldProvenance: {},
+                  },
+                },
+              },
+            }),
+          ]),
+        ),
+      ),
+    );
+
+    renderAuthenticatedApp({ route: "/review" });
+
+    expect(await screen.findByLabelText("Document type")).toHaveAccessibleDescription(
+      "low confidence",
+    );
+    expect(screen.getByLabelText("Correspondent")).toHaveAccessibleDescription("confident");
+    expect(screen.getByLabelText("Amount")).toHaveAccessibleDescription("low confidence");
+  });
 });
 
 /** Common MSW handlers for the settings page */
@@ -380,6 +414,44 @@ describe("settings smoke", () => {
     expect(screen.queryByText("None missing.")).not.toBeInTheDocument();
   });
 
+  it("lists only the files a dry run would reject as issues", async () => {
+    const planned = {
+      action: "planned" as const,
+      destinationPath: null,
+      documentId: null,
+      mimeType: "application/pdf",
+      failureCode: null,
+      detail: null,
+    };
+    server.use(
+      ...settingsHandlers(),
+      http.post(apiUrl("/api/archive/watch-folder/scan"), () =>
+        HttpResponse.json(
+          makeWatchFolderScanResponse({
+            dryRun: true,
+            items: [
+              { ...planned, path: "/in/new.pdf", reason: "would_import" },
+              { ...planned, path: "/in/known.pdf", reason: "would_skip_duplicate" },
+              {
+                ...planned,
+                path: "/in/tool.exe",
+                reason: "would_fail_unsupported",
+                failureCode: "mime_type_not_allowed",
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    const { user } = renderAuthenticatedApp({ route: "/settings" });
+    await user.click(await screen.findByRole("button", { name: /scan watch folder/i }));
+
+    // Issues repeat a file that the results above already list.
+    expect(await screen.findAllByText("/in/tool.exe")).toHaveLength(2);
+    expect(screen.getAllByText("/in/new.pdf")).toHaveLength(1);
+    expect(screen.getAllByText("/in/known.pdf")).toHaveLength(1);
+  });
+
   it("saves language preference changes from settings", async () => {
     server.use(...settingsHandlers());
     const updatePreferences = vi.fn().mockResolvedValue(undefined);
@@ -492,6 +564,50 @@ describe("settings smoke", () => {
 
     await waitFor(() => {
       expect(deleteCalls).toEqual(["2"]);
+    });
+  });
+
+  describe("bulk merge target", () => {
+    const tags = ["Bills", "Invoices", "Letters"].map((name) => ({
+      id: name.toLowerCase(),
+      name,
+      slug: name.toLowerCase(),
+    }));
+
+    async function pickInvoicesAsTarget() {
+      server.use(...settingsHandlers({ tags }));
+      const { user } = renderAuthenticatedApp({ route: "/settings/taxonomy" });
+      await user.click(await screen.findByRole("checkbox", { name: "Bills" }));
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Invoices" }));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Invoices");
+      return user;
+    }
+    const mergeButton = () => screen.getByRole("button", { name: "Merge into…" });
+
+    it("does not follow to another kind", async () => {
+      const user = await pickInvoicesAsTarget();
+      await user.click(screen.getByRole("tab", { name: "Correspondents" }));
+      await user.click(await screen.findByRole("checkbox", { name: "Acme Corp" }));
+      expect(mergeButton()).toBeDisabled();
+    });
+
+    it("is dropped once it is ticked itself", async () => {
+      const user = await pickInvoicesAsTarget();
+      expect(mergeButton()).toBeEnabled();
+      await user.click(screen.getByRole("checkbox", { name: "Invoices" }));
+      expect(mergeButton()).toBeDisabled();
+    });
+
+    it("stays visible when the filter does not match it", async () => {
+      const user = await pickInvoicesAsTarget();
+      await user.click(screen.getByRole("combobox"));
+      const options = await screen.findByRole("listbox");
+      await user.type(within(options).getByRole("textbox"), "lett");
+      expect(within(options).getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "Invoices",
+        "Letters",
+      ]);
     });
   });
 

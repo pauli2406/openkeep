@@ -622,12 +622,18 @@ export class AuthService implements OnModuleInit {
   }
 
   private async verifyJwt(token: string, expectedType: JwtPayload["type"]): Promise<JwtPayload> {
-    const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-      secret:
-        expectedType === "access"
-          ? this.configService.get("JWT_ACCESS_SECRET")
-          : this.configService.get("JWT_REFRESH_SECRET"),
-    });
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
+        secret:
+          expectedType === "access"
+            ? this.configService.get("JWT_ACCESS_SECRET")
+            : this.configService.get("JWT_REFRESH_SECRET"),
+      });
+    } catch {
+      // Clients end a session on a 401 only, so a dead token must not read as a 500.
+      throw new UnauthorizedException("Invalid or expired token");
+    }
 
     if (payload.type !== expectedType) {
       throw new UnauthorizedException("Unexpected token type");

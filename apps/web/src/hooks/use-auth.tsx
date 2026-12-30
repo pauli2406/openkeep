@@ -11,7 +11,7 @@ import {
   api,
   authFetch,
   setTokens,
-  clearTokens,
+  signOut,
   hasTokens,
   getSessionUserId,
   onSessionChangedElsewhere,
@@ -94,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [adoptUser]);
 
   const logout = useCallback(() => {
-    clearTokens();
+    signOut();
     setUser(null);
   }, []);
 
