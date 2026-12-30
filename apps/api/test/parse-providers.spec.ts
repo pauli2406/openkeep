@@ -533,6 +533,15 @@ describe("Parse provider mappers", () => {
     expect(result.tables[0]!.cells[3]).toMatchObject({ row: 2, column: 2, text: "1.234,56 EUR" });
   });
 
+  it("keeps a separate Mistral table that the page text does not link to", () => {
+    const content = "| Position | Betrag |\n|---|---|\n| Rate | 1.234,56 EUR |";
+    const result = mapMistralOcrResponse({
+      pages: [{ index: 0, markdown: "# Rechnung", tables: [{ id: "tbl-0.md", content, format: "markdown" }] }],
+    });
+
+    expect(result.text).toContain("| Rate | 1.234,56 EUR |");
+  });
+
   it("derives keyValues from Mistral markdown so deterministic extractors keep working", () => {
     const result = mapMistralOcrResponse({
       pages: [

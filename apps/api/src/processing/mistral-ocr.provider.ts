@@ -90,7 +90,13 @@ export const mapMistralOcrResponse = (
         // Mistral leaves only a link to a separate table on the page. The rows take its
         // place: the full text is what extraction and search read.
         const rows = markdownTable ?? renderMarkdownTable(parsed);
-        markdown = markdown.replace(`[${table.id}](${table.id})`, () => `\n\n${rows}\n\n`);
+        const link = `[${table.id}](${table.id})`;
+        if (markdown.includes(link)) {
+          markdown = markdown.replace(link, () => `\n\n${rows}\n\n`);
+        } else if (!markdown.includes(rows)) {
+          // The link can be missing here, for example when it went into the page footer.
+          markdown = `${markdown}\n\n${rows}`;
+        }
       }
     }
 
