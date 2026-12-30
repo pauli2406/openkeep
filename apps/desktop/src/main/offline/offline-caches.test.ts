@@ -54,11 +54,8 @@ describe("offline caches", () => {
   });
 
   it("writes nothing for a response that finishes after the copy was forgotten", async () => {
-    const caches = createOfflineCaches({
-      rootDirectory,
-      credentialCipher: cipher,
-      reportError: vi.fn(),
-    });
+    const reportError = vi.fn();
+    const caches = createOfflineCaches({ rootDirectory, credentialCipher: cipher, reportError });
     await caches.storeFor(PROFILE);
     let finish!: () => void;
     const body = new ReadableStream<Uint8Array>({
@@ -77,6 +74,9 @@ describe("offline caches", () => {
     await caches.idle();
     expect(store!.listColumns()).toEqual([]);
     expect(await fs.readdir(path.join(rootDirectory, PROFILE, "records"))).toEqual([]);
+    // Let the late copy settle: it fails on purpose and is no error to report.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it("is idle only once a running deletion is done", async () => {

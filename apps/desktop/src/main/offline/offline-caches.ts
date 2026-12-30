@@ -65,7 +65,13 @@ export function createOfflineCaches({
       if (!store || opening.get(profileId) !== next) return;
       open.set(profileId, {
         handleApi: createOfflineApiHandler({ store }),
-        readThrough: createOfflineReadThrough({ store, reportError }),
+        readThrough: createOfflineReadThrough({
+          store,
+          // A copy still running when its cache is forgotten fails on purpose.
+          reportError: (message, error) => {
+            if (opening.get(profileId) === next) reportError(message, error);
+          },
+        }),
       });
     });
     return next;
