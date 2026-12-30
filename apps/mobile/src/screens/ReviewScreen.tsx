@@ -45,6 +45,7 @@ import {
 } from "../components/ui";
 import { processingRefetchInterval } from "../document-processing";
 import { useI18n, type TranslationKey } from "../i18n";
+import { useCachedFile } from "../hooks/useCachedFile";
 import { useOfflineArchive } from "../offline-archive";
 import { offlineCacheScope } from "../offline-scope";
 import { createReviewOutbox } from "../review-outbox";
@@ -130,7 +131,6 @@ function Reader({
   pageCount,
   authFetch,
   offlineMode,
-  localFileUri,
   onClose,
 }: {
   document: ArchiveDocument;
@@ -139,14 +139,19 @@ function Reader({
   pageCount: number;
   authFetch: (path: string, init?: RequestInit) => Promise<Response>;
   offlineMode: boolean;
-  /** `DocumentViewer` can only render offline from a file it already has. */
-  localFileUri: string | null;
   onClose: () => void;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const { t } = useI18n();
   const scrollRef = useRef<ScrollView>(null);
+  // `DocumentViewer` can only render offline from a file it already has.
+  const localFile = useCachedFile({
+    authFetch,
+    documentId: document.id,
+    document,
+    enabled: offlineMode,
+  });
 
   return (
     <FullScreenModal onRequestClose={onClose} style={styles.readerRoot}>
@@ -175,8 +180,8 @@ function Reader({
             documentId={document.id}
             mimeType={document.mimeType}
             searchablePdfAvailable={document.searchablePdfAvailable}
-            localFileUri={localFileUri}
-            hasLocalFile={Boolean(localFileUri)}
+            localFileUri={localFile.uri}
+            localFilePending={localFile.isPending}
             offlineMode={offlineMode}
             canFetchOnline={!offlineMode}
           />
@@ -526,13 +531,6 @@ export function ReviewScreen() {
   // An edit belongs to the document it was made on; anything else shows the record.
   const seed = useMemo(() => (document ? seedForm(document) : null), [document]);
   const form = editing && editing.documentId === document?.id ? editing.values : seed;
-
-  // The cached record carries the file the offline reader needs.
-  const cachedRecordQuery = useQuery({
-    queryKey: ["cached-document-record", document?.id, offline.cacheSummary.revision],
-    enabled: readerOpen && Boolean(document),
-    queryFn: () => (document ? offline.loadCachedDocument(document.id) : null),
-  });
 
   const textQuery = useQuery({
     queryKey: ["document-text", document?.id, shouldUseCache, offline.cacheSummary.revision],
@@ -1422,7 +1420,6 @@ export function ReviewScreen() {
           pageCount={pageCount}
           authFetch={auth.authFetch}
           offlineMode={shouldUseCache}
-          localFileUri={cachedRecordQuery.data?.fileUri ?? null}
           onClose={() => setReaderOpen(false)}
         />
       ) : null}

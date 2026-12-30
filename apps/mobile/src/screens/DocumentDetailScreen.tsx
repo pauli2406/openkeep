@@ -54,6 +54,7 @@ import {
   type QaHistoryEntry,
   type TaxonomyOption,
 } from "../lib";
+import { useCachedFile } from "../hooks/useCachedFile";
 import { useOfflineArchive } from "../offline-archive";
 import { createThemedStyles, radii, useColors } from "../theme";
 import { text } from "../typography";
@@ -182,23 +183,12 @@ export function DocumentDetailScreen() {
       : (query) => processingRefetchInterval(query.state.data, (data) => data),
   });
 
-  /**
-   * The viewer takes a path, not a buffer, so the encrypted bytes are decrypted
-   * into the cache directory for as long as this screen is open. The effect
-   * below deletes that copy on the way out.
-   */
-  const localFileQuery = useQuery({
-    queryKey: ["cached-file", documentId, shouldUseCache, cacheRevision],
-    enabled: shouldUseCache && documentQuery.isSuccess,
-    queryFn: () => offline.ensureCachedFile(auth.authFetch, documentQuery.data!),
+  const localFile = useCachedFile({
+    authFetch: auth.authFetch,
+    documentId,
+    document: documentQuery.data,
+    enabled: shouldUseCache,
   });
-
-  useEffect(
-    () => () => {
-      void offline.releaseCachedFile(documentId);
-    },
-    [documentId, offline],
-  );
 
   const textQuery = useQuery({
     queryKey: ["document-text", documentId, shouldUseCache, cacheRevision],
@@ -477,7 +467,7 @@ export function DocumentDetailScreen() {
    * decrypted copy the viewer is showing goes to the share sheet. Online, each
    * variant is downloaded under a name derived from the title.
    */
-  const localFileUri = localFileQuery.data ?? null;
+  const localFileUri = localFile.uri;
   const canDownload = shouldUseCache ? Boolean(localFileUri) : Boolean(document);
   const download = useCallback(
     async (variant: DownloadVariant) => {
@@ -709,7 +699,7 @@ export function DocumentDetailScreen() {
               authFetch={auth.authFetch}
               localFileUri={localFileUri}
               hasLocalFile={Boolean(cachedRecordQuery.data?.fileUri)}
-              localFilePending={shouldUseCache && localFileQuery.isLoading}
+              localFilePending={localFile.isPending}
               offlineMode={shouldUseCache}
               textBlocks={textQuery.data?.blocks}
               page={page}

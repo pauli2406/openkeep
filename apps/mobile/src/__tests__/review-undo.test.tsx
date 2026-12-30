@@ -74,6 +74,7 @@ jest.mock("../offline-archive", () => ({
     loadCachedDocument: jest.fn(async () => null),
     queryCachedDocuments: jest.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 25 })),
     ensureCachedFile: jest.fn(),
+    releaseCachedFile: jest.fn(),
     cacheOpenedDocument: jest.fn(),
   }),
 }));

@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
+import * as FileSystem from "expo-file-system/legacy";
 import { Alert } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { ReactNode } from "react";
@@ -41,6 +42,8 @@ function mockReviewDoc(id: string, fields: Record<string, unknown> = {}) {
 
 const OUTBOX_KEY = "openkeep.mobile.review-outbox";
 const mockAuthFetch = jest.fn();
+const mockEnsureCachedFile = jest.fn();
+const mockReleaseCachedFile = jest.fn();
 let mockOffline = false;
 
 jest.mock("../auth", () => ({
@@ -57,7 +60,7 @@ jest.mock("../offline-archive", () => ({
   useOfflineArchive: () => ({
     isConnected: !mockOffline,
     shouldUseCache: mockOffline,
-    cacheSummary: { documentCount: 0, fileStorageBytes: 0, updatedAt: null },
+    cacheSummary: { documentCount: 0, fileStorageBytes: 0, updatedAt: null, revision: "r" },
     loadCachedDocument: jest.fn(async () => null),
     queryCachedDocuments: jest.fn(async () => ({
       items: [mockReviewDoc("offline-1")],
@@ -65,7 +68,8 @@ jest.mock("../offline-archive", () => ({
       page: 1,
       pageSize: 100,
     })),
-    ensureCachedFile: jest.fn(),
+    ensureCachedFile: mockEnsureCachedFile,
+    releaseCachedFile: mockReleaseCachedFile,
     cacheOpenedDocument: jest.fn(),
   }),
 }));
@@ -362,5 +366,28 @@ describe("offline", () => {
     expect(mockAuthFetch).not.toHaveBeenCalled();
     expect(view.queryByText(/above 80%/)).toBeNull();
     expect(view.getByLabelText("Amount").props.editable).toBe(false);
+  });
+
+  it("reads the document from the local copy, and leaves nothing decrypted behind", async () => {
+    mockOffline = true;
+    mockEnsureCachedFile.mockResolvedValue("file:///cache/offline-1.pdf");
+    serve([]);
+    const view = await renderReview();
+    await waitFor(() => expect(view.getByText("Title offline-1")).toBeTruthy());
+
+    await fireEvent.press(view.getAllByText("Show in document")[0]);
+    await waitFor(() =>
+      expect(mockEnsureCachedFile).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: "offline-1" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(FileSystem.getInfoAsync).toHaveBeenCalledWith("file:///cache/offline-1.pdf"),
+    );
+    expect(mockReleaseCachedFile).not.toHaveBeenCalled();
+
+    await cleanup();
+    expect(mockReleaseCachedFile).toHaveBeenCalledWith("offline-1");
   });
 });
