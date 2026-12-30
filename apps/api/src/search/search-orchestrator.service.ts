@@ -4,7 +4,6 @@ import type {
   AnswerQueryRequest,
   AnswerQueryResponse,
   Document,
-  DashboardDeadlineItem,
   ReviewReason,
 } from "@openkeep/types";
 import { eq } from "drizzle-orm";
@@ -220,19 +219,21 @@ export class SearchOrchestratorService {
     language: "en" | "de",
     maxDocuments: number,
   ): Promise<AnswerQueryResponse> {
-    const items = await this.explorerService.listDeadlineItems({
+    const filter = {
       overdue: route.overdue,
       dueDateFrom: route.dueDateFrom,
       dueDateTo: route.dueDateTo,
       invoiceOnly: route.invoiceOnly,
-      limit: Math.max(maxDocuments, 50),
-    });
-    const { totalAmount, currency } = summarizeAmounts(items);
+    };
+    const [items, { totalCount, totalAmount, currency }] = await Promise.all([
+      this.explorerService.listDeadlineItems({ ...filter, limit: Math.max(maxDocuments, 50) }),
+      this.explorerService.summarizeDeadlineItems(filter),
+    ]);
 
     return {
       status: "answered",
       route: "structured",
-      answer: buildDeadlineAnswer({ language, route, items, totalAmount, currency }),
+      answer: buildDeadlineAnswer({ language, route, totalCount, totalAmount, currency }),
       reasoning:
         language === "de"
           ? "Antwort aus strukturierten Frist- und Aufgabenfeldern statt aus freiem Dokumenttext erzeugt."
@@ -244,7 +245,7 @@ export class SearchOrchestratorService {
         title: route.title,
         description: route.description,
         items,
-        totalOpenCount: items.length,
+        totalOpenCount: totalCount,
         totalAmount,
         currency,
         windowStart: route.dueDateFrom,
@@ -266,7 +267,7 @@ export class SearchOrchestratorService {
     return {
       status: "answered",
       route: "structured",
-      answer: buildPendingReviewAnswer(language, response.items),
+      answer: buildPendingReviewAnswer(language, response),
       reasoning:
         language === "de"
           ? "Antwort aus strukturiertem Review-Status und Review-Grunden erzeugt."
@@ -297,7 +298,7 @@ export class SearchOrchestratorService {
     return {
       status: "answered",
       route: "structured",
-      answer: buildExpiringContractsAnswer(language, response.items, route.expiryDateTo),
+      answer: buildExpiringContractsAnswer(language, response.total, route.expiryDateTo),
       reasoning:
         language === "de"
           ? "Antwort aus strukturierten Ablaufdaten von Vertragsdokumenten erzeugt."
@@ -493,28 +494,28 @@ function buildDeadlineDescription(input: {
 function buildDeadlineAnswer(input: {
   language: "en" | "de";
   route: Extract<StructuredQueryRoute, { kind: "deadline_items" }>;
-  items: DashboardDeadlineItem[];
+  totalCount: number;
   totalAmount: number | null;
   currency: string | null;
 }): string {
-  const { language, route, items, totalAmount, currency } = input;
+  const { language, route, totalCount, totalAmount, currency } = input;
   const noun = route.invoiceOnly
     ? language === "de"
-      ? items.length === 1
+      ? totalCount === 1
         ? "offene Rechnung"
         : "offene Rechnungen"
-      : items.length === 1
+      : totalCount === 1
         ? "open invoice"
         : "open invoices"
     : language === "de"
-      ? items.length === 1
+      ? totalCount === 1
         ? "offene Aufgabe"
         : "offene Aufgaben"
-      : items.length === 1
+      : totalCount === 1
         ? "open task"
         : "open tasks";
 
-  if (items.length === 0) {
+  if (totalCount === 0) {
     if (language === "de") {
       if (route.overdue) {
         return route.invoiceOnly
@@ -554,12 +555,15 @@ function buildDeadlineAnswer(input: {
       : "";
 
   return language === "de"
-    ? `Ich habe ${items.length} ${noun} gefunden.${amountText}`
-    : `I found ${items.length} ${noun}.${amountText}`;
+    ? `Ich habe ${totalCount} ${noun} gefunden.${amountText}`
+    : `I found ${totalCount} ${noun}.${amountText}`;
 }
 
-function buildPendingReviewAnswer(language: "en" | "de", items: Document[]): string {
-  if (items.length === 0) {
+function buildPendingReviewAnswer(
+  language: "en" | "de",
+  { items, total }: { items: Document[]; total: number },
+): string {
+  if (total === 0) {
     return language === "de"
       ? "Aktuell gibt es keine Dokumente mit ausstehender Prufung."
       : "There are currently no documents pending review.";
@@ -574,8 +578,8 @@ function buildPendingReviewAnswer(language: "en" | "de", items: Document[]): str
       : "";
 
   return language === "de"
-    ? `Ich habe ${items.length} Dokumente mit ausstehender Prufung gefunden.${reasonText}`
-    : `I found ${items.length} documents pending review.${reasonText}`;
+    ? `Ich habe ${total} Dokumente mit ausstehender Prufung gefunden.${reasonText}`
+    : `I found ${total} documents pending review.${reasonText}`;
 }
 
 function buildExpiringContractsTitle(
@@ -614,10 +618,10 @@ function buildExpiringContractsDescription(
 
 function buildExpiringContractsAnswer(
   language: "en" | "de",
-  items: Document[],
+  total: number,
   expiryDateTo: string | null,
 ): string {
-  if (items.length === 0) {
+  if (total === 0) {
     return language === "de"
       ? "Aktuell sind keine bald auslaufenden Vertrage in deinem Archiv erfasst."
       : "There are currently no contracts expiring soon in your archive.";
@@ -630,8 +634,8 @@ function buildExpiringContractsAnswer(
     : "";
 
   return language === "de"
-    ? `Ich habe ${items.length} Vertragsdokumente mit Ablauf${qualifier} gefunden.`
-    : `I found ${items.length} contract documents expiring${qualifier}.`;
+    ? `Ich habe ${total} Vertragsdokumente mit Ablauf${qualifier} gefunden.`
+    : `I found ${total} contract documents expiring${qualifier}.`;
 }
 
 function summarizeReviewReasons(items: Document[]): string[] {
@@ -646,22 +650,6 @@ function summarizeReviewReasons(items: Document[]): string[] {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(([reason]) => reason.replaceAll("_", " "));
-}
-
-function summarizeAmounts(items: DashboardDeadlineItem[]): {
-  totalAmount: number | null;
-  currency: string | null;
-} {
-  const currencies = [...new Set(items.map((item) => item.currency).filter(Boolean))];
-  if (currencies.length !== 1) {
-    return { totalAmount: null, currency: null };
-  }
-
-  const totalAmount = items.reduce((sum, item) => sum + (item.amount ?? 0), 0);
-  return {
-    totalAmount: Number.isFinite(totalAmount) ? totalAmount : null,
-    currency: currencies[0] ?? null,
-  };
 }
 
 function isPendingReviewQuery(query: string): boolean {

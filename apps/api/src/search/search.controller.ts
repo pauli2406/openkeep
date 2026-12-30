@@ -17,6 +17,7 @@ import {
   SearchDocumentsQueryDto,
   SemanticSearchDto,
 } from "../documents/dto/document.dto";
+import { toListDocumentsRequest } from "../documents/document-query";
 import { DocumentsService } from "../documents/documents.service";
 import { SearchOrchestratorService } from "./search-orchestrator.service";
 import { ValidatedBody, ValidatedQuery } from "../common/validated-params";
@@ -38,25 +39,7 @@ export class SearchController {
     @ValidatedQuery(SearchDocumentsQueryDto) query: SearchDocumentsQueryDto,
     @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    return this.documentsService.listDocuments(
-      {
-        query: query.query,
-        filters: {
-          year: query.year,
-          dateFrom: query.dateFrom,
-          dateTo: query.dateTo,
-          correspondentId: query.correspondentId,
-          documentTypeId: query.documentTypeId,
-          status: query.status,
-          tags: query.tags,
-        },
-        sort: query.sort,
-        direction: query.direction,
-        page: query.page,
-        pageSize: query.pageSize,
-      },
-      principal.userId,
-    );
+    return this.documentsService.listDocuments(toListDocumentsRequest(query), principal.userId);
   }
 
   @Post("semantic")

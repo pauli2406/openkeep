@@ -40,6 +40,7 @@ import {
   BulkTagDocumentsDto,
   BulkSetDocumentTypeDto,
 } from "./dto/document.dto";
+import { toListDocumentsRequest } from "./document-query";
 import { DocumentsService } from "./documents.service";
 import { BooleanFlagQuery, ValidatedBody, ValidatedQuery } from "../common/validated-params";
 
@@ -103,33 +104,7 @@ export class DocumentsController {
     @ValidatedQuery(SearchDocumentsQueryDto) query: SearchDocumentsQueryDto,
     @CurrentPrincipal() principal: AuthenticatedPrincipal,
   ) {
-    return this.documentsService.listDocuments(
-      {
-        query: query.query,
-        filters: {
-          year: query.year,
-          dateFrom: query.dateFrom,
-          dateTo: query.dateTo,
-          correspondentId: query.correspondentId,
-          correspondentIds: query.correspondentIds,
-          documentTypeId: query.documentTypeId,
-          documentTypeIds: query.documentTypeIds,
-          status: query.status,
-          statuses: query.statuses,
-          tags: query.tags,
-          categoryIds: query.categoryIds,
-          uncategorized: query.uncategorized,
-          amountMin: query.amountMin,
-          amountMax: query.amountMax,
-          openTasksOnly: query.openTasksOnly,
-        },
-        sort: query.sort,
-        direction: query.direction,
-        page: query.page,
-        pageSize: query.pageSize,
-      },
-      principal.userId,
-    );
+    return this.documentsService.listDocuments(toListDocumentsRequest(query), principal.userId);
   }
 
   @Get("facets")

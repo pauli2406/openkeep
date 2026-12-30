@@ -159,14 +159,7 @@ export class ExplorerService {
     };
   }
 
-  async listDeadlineItems(input: {
-    overdue?: boolean;
-    correspondentId?: string;
-    limit?: number;
-    dueDateFrom?: string | null;
-    dueDateTo?: string | null;
-    invoiceOnly?: boolean;
-  }): Promise<DashboardDeadlineItem[]> {
+  private buildDeadlineFilter(input: DeadlineFilter): { where: string; params: unknown[] } {
     const params: unknown[] = [];
     const clauses = [
       "d.due_date IS NOT NULL",
@@ -176,7 +169,7 @@ export class ExplorerService {
 
     if (input.overdue) {
       clauses.push("d.due_date < current_date");
-    } else {
+    } else if (!input.dueDateFrom) {
       clauses.push("d.due_date >= current_date");
     }
 
@@ -201,6 +194,38 @@ export class ExplorerService {
       );
     }
 
+    return { where: clauses.join(" AND "), params };
+  }
+
+  /** Count and sum of every matching deadline. There is no sum across currencies. */
+  async summarizeDeadlineItems(
+    filter: DeadlineFilter,
+  ): Promise<{ totalCount: number; totalAmount: number | null; currency: string | null }> {
+    const { where, params } = this.buildDeadlineFilter(filter);
+    const result = await this.databaseService.pool.query<{
+      total_count: number;
+      total_amount: string;
+      currencies: string[];
+    }>(
+      `SELECT
+         count(*)::int AS total_count,
+         coalesce(sum(d.amount), 0)::text AS total_amount,
+         coalesce(array_agg(DISTINCT d.currency::text) FILTER (WHERE d.currency IS NOT NULL), '{}') AS currencies
+       FROM documents d
+       LEFT JOIN document_types dt ON dt.id = d.document_type_id
+       WHERE ${where}`,
+      params,
+    );
+    const { total_count: totalCount, total_amount: sum, currencies } = result.rows[0]!;
+    return currencies.length === 1
+      ? { totalCount, totalAmount: Number(sum), currency: currencies[0]! }
+      : { totalCount, totalAmount: null, currency: null };
+  }
+
+  async listDeadlineItems(
+    input: DeadlineFilter & { limit?: number },
+  ): Promise<DashboardDeadlineItem[]> {
+    const { where, params } = this.buildDeadlineFilter(input);
     params.push(input.limit ?? 6);
 
     const result = await this.databaseService.pool.query<{
@@ -231,7 +256,7 @@ export class ExplorerService {
         FROM documents d
         LEFT JOIN correspondents c ON c.id = d.correspondent_id
         LEFT JOIN document_types dt ON dt.id = d.document_type_id
-        WHERE ${clauses.join(" AND ")}
+        WHERE ${where}
         ORDER BY d.due_date ASC, d.id DESC
         LIMIT $${params.length}`,
       params,
@@ -719,6 +744,16 @@ function buildTaskLabel(documentTypeName: string | null, isOverdue: boolean): st
   }
   return isOverdue ? "Handle immediately" : "Handle";
 }
+
+interface DeadlineFilter {
+  overdue?: boolean;
+  correspondentId?: string;
+  /** Without a start, only deadlines from today on match (unless `overdue` is set). */
+  dueDateFrom?: string | null;
+  dueDateTo?: string | null;
+  invoiceOnly?: boolean;
+}
+
 
 function toNullableNumber(value: string | null): number | null {
   return value === null ? null : Number(value);
