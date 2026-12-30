@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react-native";
+import { ScrollView } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { ReactNode } from "react";
 import { Omnibar } from "../components/Omnibar";
@@ -294,6 +295,44 @@ describe("the omnibar", () => {
 
     await fireEvent.press(screen.getByLabelText("Close"));
     expect(shell.closeOmnibar).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the page of another citation of the same document", async () => {
+    const second = { ...CITATION, chunkIndex: 1, quote: "Kündigung bis Ende März", pageFrom: 5, pageTo: 5, index: 2 };
+    mockStreamFetch.mockResolvedValue(
+      sse(
+        ["search-results", { results: [] }],
+        ["done", { status: "answered", route: "hybrid", citations: [CITATION, second], fullAnswer: "See [1] and [2]." }],
+      ),
+    );
+    const inner = mockAuthFetch.getMockImplementation()!;
+    mockAuthFetch.mockImplementation(async (path: string) =>
+      path.endsWith("/text")
+        ? respond({
+            blocks: [CITATION, second].map(({ quote, pageFrom }) => ({
+              documentId: "d-2",
+              page: pageFrom,
+              lineIndex: 0,
+              text: quote,
+            })),
+          })
+        : inner(path),
+    );
+    const scrollTo = jest.spyOn(ScrollView.prototype as never, "scrollTo" as never);
+    const screen = await render(<Omnibar />, { wrapper });
+    await fireEvent.changeText(screen.getByLabelText("Search, ask, or jump to…"), "Question");
+    await fireEvent.press(screen.getByLabelText("Question"));
+    await waitFor(() => expect(screen.getByLabelText("1 · Beitragsanpassung")).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText("1 · Beitragsanpassung"));
+    await waitFor(() => expect(screen.getByText("Page 5")).toBeTruthy());
+    for (const [page, y] of [[2, 0], [5, 900]] as const) {
+      await fireEvent(screen.getByText(`Page ${page}`), "layout", { nativeEvent: { layout: { y } } });
+    }
+
+    const sources = screen.getAllByText("Beitragsanpassung");
+    await fireEvent.press(sources[sources.length - 1]);
+
+    await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ y: 900, animated: false }));
   });
 
   it("hands a question over to Chat", async () => {
