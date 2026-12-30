@@ -144,6 +144,75 @@ describe("DeterministicMetadataExtractor", () => {
     expect(result.currency).toBe(currency);
   });
 
+  it.each([
+    ["Betrag", "42,50", 42.5, null],
+    ["Betrag", "1.234 EUR", 1234, "EUR"],
+    ["Total", "$1,234.56 incl. tax", 1234.56, "USD"],
+    ["Total", "1 234,56 € brutto", 1234.56, "EUR"],
+    ["Total", "1.234,50 CHF netto", 1234.5, "CHF"],
+    ["Gesamtbetrag", "inkl. 19 % MwSt. EUR 149,90", 149.9, "EUR"],
+    ["Gesamtverbrauch", "3.450 kWh", null, null],
+    ["Gesamtlaufzeit", "24 Monate", null, null],
+  ])("reads the field %s = %j", async (key, value, amount, currency) => {
+    const input = await buildParsedInput("invoice.en.txt");
+    const result = await extractor.extract({
+      ...input,
+      parsed: {
+        ...input.parsed,
+        text: "Example Telecom Ltd.",
+        keyValues: [{ key, value, confidence: null, page: 1, metadata: {} }],
+      },
+    });
+
+    expect(result.amount).toBe(amount);
+    expect(result.currency).toBe(currency);
+  });
+
+  it("does not take a reminder's heading for its sender", async () => {
+    const input = await buildParsedInput("invoice.en.txt");
+    const [first] = input.parsed.pages[0]!.lines;
+    const lines = ["Overdue notice", "Example Telecom Ltd."].map((text) => ({ ...first!, text }));
+    const result = await extractor.extract({
+      ...input,
+      parsed: { ...input.parsed, pages: [{ ...input.parsed.pages[0]!, lines }] },
+    });
+
+    expect(result.correspondentName).toBe("Example Telecom Ltd.");
+  });
+
+  it.each(["DATEV eG", "Verrechnungsstelle Musterland"])(
+    "takes %j as the sender, not as a label",
+    async (sender) => {
+      const input = await buildParsedInput("invoice.en.txt");
+      const [first, ...others] = input.parsed.pages[0]!.lines;
+      const lines = [{ ...first!, text: "Rechnungsdatum" }, { ...first!, text: sender }, ...others];
+      const result = await extractor.extract({
+        ...input,
+        parsed: { ...input.parsed, pages: [{ ...input.parsed.pages[0]!, lines }] },
+      });
+
+      expect(result.correspondentName).toBe(sender);
+    },
+  );
+
+  it.each([
+    ["Gehaltsabrechnung März 2024", "Payslip"],
+    ["Entgeltabrechnung 03/2024", "Payslip"],
+    ["Lohn- und Gehaltsabrechnung", "Payslip"],
+    ["Nebenkostenabrechnung 2024", "Utility Bill"],
+    ["Stromabrechnung 2024", "Utility Bill"],
+    ["Rechnung Nr. 4711", "Invoice"],
+  ])("classifies %j as %s", async (heading, documentTypeName) => {
+    const input = await buildParsedInput("invoice.en.txt");
+    const result = await extractor.extract({
+      ...input,
+      title: "scan.pdf",
+      parsed: { ...input.parsed, text: `Muster GmbH\n${heading}` },
+    });
+
+    expect(result.documentTypeName).toBe(documentTypeName);
+  });
+
   it("flags invoice-like documents with missing required fields in structured review evidence", async () => {
     const lines = [
       "Invoice",

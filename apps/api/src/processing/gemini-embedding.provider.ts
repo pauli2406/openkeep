@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { AppConfigService } from "../common/config/app-config.service";
-import { assertEmbeddings } from "./embedding.util";
+import { assertEmbeddings, embeddingTimeoutMs } from "./embedding.util";
+import { fetchWithTimeout } from "./http.util";
 import type { EmbeddingProvider, EmbeddingRequest, EmbeddingResponse } from "./provider.types";
 
 @Injectable()
@@ -27,7 +28,7 @@ export class GeminiEmbeddingProvider implements EmbeddingProvider {
       throw new Error("Gemini embedding configuration is incomplete");
     }
 
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
@@ -45,6 +46,7 @@ export class GeminiEmbeddingProvider implements EmbeddingProvider {
           })),
         }),
       },
+      embeddingTimeoutMs(this.configService, input.inputType),
     );
 
     if (!response.ok) {

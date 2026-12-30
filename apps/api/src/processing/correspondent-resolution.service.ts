@@ -2,11 +2,10 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { correspondentAliases, correspondents, documents } from "@openkeep/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { AppConfigService } from "../common/config/app-config.service";
 import { DatabaseService } from "../common/db/database.service";
-import { LlmService } from "./llm.service";
+import { LlmService, type LlmProviderId } from "./llm.service";
 import type { MetadataExtractionInput, MetadataExtractionResult } from "./provider.types";
-import { normalizeCorrespondentName } from "./normalization.util";
+import { DOCUMENT_LABEL, normalizeCorrespondentName } from "./normalization.util";
 
 type ResolutionStrategy =
   | "exact"
@@ -18,7 +17,7 @@ type ResolutionStrategy =
   | "blocked"
   | "none";
 
-type ResolutionProvider = "openai" | "gemini" | "mistral" | "deterministic";
+type ResolutionProvider = LlmProviderId | "deterministic";
 
 interface CorrespondentCandidate {
   id: string;
@@ -73,13 +72,15 @@ interface PersistAliasInput {
   canonicalName?: string | null;
 }
 
+const LEGAL_FORM_AT_END =
+  /(?:\b(?:g?mbh|ag|eg|se|ug|kg|kgaa|ohg|gbr|llc|plc|limited)|\b(?:ltd|inc)\.?|\be\.\s?v\.|\(haftungsbeschränkt\))$/i;
+
 @Injectable()
 export class CorrespondentResolutionService {
   private readonly logger = new Logger(CorrespondentResolutionService.name);
 
   constructor(
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
-    @Inject(AppConfigService) private readonly configService: AppConfigService,
     @Inject(LlmService) private readonly llmService: LlmService,
   ) {}
 
@@ -126,9 +127,8 @@ export class CorrespondentResolutionService {
             lexicalCandidates,
           );
         } catch (error) {
-          // resolveWithLlm issues a raw fetch and parses JSON, so DNS/TCP errors
-          // and malformed payloads throw. Without catching here the first broken
-          // provider aborted resolution (and document processing) entirely.
+          // A broken provider must not abort resolution, and with it the
+          // processing of the document.
           this.logger.warn(
             `Correspondent resolution via ${candidateProvider.provider} failed (${error instanceof Error ? error.message : error}) — trying next provider`,
           );
@@ -201,6 +201,24 @@ export class CorrespondentResolutionService {
       };
     }
 
+    const exactCandidate = candidateCorrespondents.find((candidate) => candidate.reason === "exact");
+    if (exactCandidate) {
+      return this.buildResolvedResult({
+        rawName,
+        rawNameNormalized,
+        resolvedName: exactCandidate.name,
+        matchStrategy: "exact",
+        confidence: 0.99,
+        evidenceLines: llmDecision?.evidenceLines?.length
+          ? llmDecision.evidenceLines
+          : evidenceLines.slice(0, 5),
+        candidateCorrespondents,
+        provider: provider?.provider ?? "deterministic",
+      });
+    }
+
+    // Only an exact name overrules the block: correcting a document by hand stores
+    // its raw line as an alias, and that line can be "Germany" or "Page 1 of 2".
     if (blockedReason) {
       return {
         correspondentName: null,
@@ -223,22 +241,6 @@ export class CorrespondentResolutionService {
           provider: provider?.provider ?? "deterministic",
         },
       };
-    }
-
-    const exactCandidate = candidateCorrespondents.find((candidate) => candidate.reason === "exact");
-    if (exactCandidate) {
-      return this.buildResolvedResult({
-        rawName,
-        rawNameNormalized,
-        resolvedName: exactCandidate.name,
-        matchStrategy: "exact",
-        confidence: 0.99,
-        evidenceLines: llmDecision?.evidenceLines?.length
-          ? llmDecision.evidenceLines
-          : evidenceLines.slice(0, 5),
-        candidateCorrespondents,
-        provider: provider?.provider ?? "deterministic",
-      });
     }
 
     const aliasCandidate = candidateCorrespondents.find((candidate) => candidate.reason === "alias");
@@ -407,25 +409,24 @@ export class CorrespondentResolutionService {
       return 0;
     }
 
-    const rows = await this.databaseService.db
-      .select({
-        id: documents.id,
-        metadata: documents.metadata,
-      })
-      .from(documents)
-      .where(
-        and(
-          isNull(documents.correspondentId),
-          sql`coalesce(${documents.metadata} -> 'correspondentExtraction' ->> 'rawNameNormalized', '') = ${normalizedAlias}`,
-          sql`NOT (coalesce(${documents.metadata} -> 'manual' -> 'lockedFields', '[]'::jsonb) ? 'correspondentId')`,
-        ),
-      );
+    return this.databaseService.db.transaction(async (tx) => {
+      // Locked, so that a correction arriving now is neither missed nor overwritten.
+      const rows = await tx
+        .select({
+          id: documents.id,
+          metadata: documents.metadata,
+        })
+        .from(documents)
+        .where(
+          and(
+            isNull(documents.correspondentId),
+            sql`coalesce(${documents.metadata} -> 'correspondentExtraction' ->> 'rawNameNormalized', '') = ${normalizedAlias}`,
+            sql`NOT (coalesce(${documents.metadata} -> 'manual' -> 'lockedFields', '[]'::jsonb) ? 'correspondentId')`,
+          ),
+        )
+        .orderBy(documents.id)
+        .for("update");
 
-    if (rows.length === 0) {
-      return 0;
-    }
-
-    await this.databaseService.db.transaction(async (tx) => {
       for (const row of rows) {
         const nextMetadata = this.withResolvedMetadata(
           row.metadata ?? {},
@@ -442,9 +443,9 @@ export class CorrespondentResolutionService {
           })
           .where(eq(documents.id, row.id));
       }
-    });
 
-    return rows.length;
+      return rows.length;
+    });
   }
 
   private buildResolvedResult(input: {
@@ -583,9 +584,8 @@ export class CorrespondentResolutionService {
     }
 
     if (
-      /(invoice|rechnung|kundennummer|rechnungsnummer|datum|date|fällig|due date|amount|betrag|summe|gesamt|iban|bic)/i.test(
-        value,
-      )
+      DOCUMENT_LABEL.test(value) ||
+      /kundennummer|summe|gesamt(?!verb[aä]nd|verein|schule|hafen)|\biban|\bbic\b/i.test(value)
     ) {
       return "document_metadata";
     }
@@ -603,14 +603,27 @@ export class CorrespondentResolutionService {
   }
 
   private looksLikeAddressOrContact(value: string): boolean {
-    return (
+    if (
       /@|https?:\/\/|www\./i.test(value) ||
-      /\b(?:tel|telefon|fax|mobil|hotline|service)\b/i.test(value) ||
+      /\b(?:tel|telefon|fax|mobil|hotline|service)\b[\s.:]*[+(]?\d/i.test(value) ||
       /\b\d{5}\b/.test(value) ||
-      /\b(?:straße|strasse|str\.|weg|allee|platz|gasse|burgplatz|hausnummer|germany|deutschland)\b/i.test(
-        value,
-      ) ||
-      /\b\d{1,4}[a-z]?\s*[-,]?\s*[A-Za-zÄÖÜäöüß]/.test(value)
+      /(?:straße|strasse|str\.|weg|allee|platz|gasse)\s*\d/i.test(value)
+    ) {
+      return true;
+    }
+
+    // "24 Stunden Service GmbH": a company name may contain any of the words below.
+    if (LEGAL_FORM_AT_END.test(value)) {
+      return false;
+    }
+
+    return (
+      /\b(?:tel|telefon|fax|mobil|hotline|service)\b/i.test(value) ||
+      /\b(?:straße|strasse|str\.|weg|allee|platz|gasse|burgplatz|hausnummer)\b/i.test(value) ||
+      /(?:^|[,:;|·–-]\s*)(?:germany|deutschland)$/i.test(value) ||
+      /[a-zäöüß.]\s\d{1,4}[A-Z]$/.test(value) ||
+      // A house number, but not "3M" or "1&1 Telecom".
+      /(?<!&\s?)\b\d{1,4}(?:[a-z]\b|[a-z]?(?:\s*[-,]\s*|\s+)[A-Za-zÄÖÜäöüß])/.test(value)
     );
   }
 
@@ -622,72 +635,37 @@ export class CorrespondentResolutionService {
     );
   }
 
-  private getProvider():
-    | {
-        provider: Exclude<ResolutionProvider, "deterministic">;
-        apiKey: string;
-        model: string;
-      }
-    | null {
-    return this.getProviders()[0] ?? null;
-  }
-
   /**
    * All configured chat providers in the central order (ACTIVE_CHAT_PROVIDER
    * first). Resolution walks this list so a failing or unreachable pinned
    * provider does not disable correspondent resolution entirely — the same
    * failover the chat paths already have.
    */
-  private getProviders(): Array<{
-    provider: Exclude<ResolutionProvider, "deterministic">;
-    apiKey: string;
-    model: string;
-  }> {
-    const providers: Array<{
-      provider: Exclude<ResolutionProvider, "deterministic">;
-      apiKey: string;
-      model: string;
-    }> = [];
-
-    for (const provider of this.llmService.getDefaultProviderOrder()) {
-      if (provider === "openai") {
-        const apiKey = this.configService.get("OPENAI_API_KEY");
-        if (apiKey) {
-          providers.push({ provider, apiKey, model: this.configService.get("OPENAI_MODEL") });
-        }
-      } else if (provider === "gemini") {
-        const apiKey = this.configService.get("GEMINI_API_KEY");
-        if (apiKey) {
-          providers.push({ provider, apiKey, model: this.configService.get("GEMINI_MODEL") });
-        }
-      } else {
-        const apiKey = this.configService.get("MISTRAL_API_KEY");
-        if (apiKey) {
-          providers.push({ provider, apiKey, model: this.configService.get("MISTRAL_MODEL") });
-        }
-      }
-    }
-
-    return providers;
+  private getProviders(): Array<{ provider: LlmProviderId }> {
+    return this.llmService.getAvailableProviderInfos();
   }
 
   private async resolveWithLlm(
-    provider: {
-      provider: "openai" | "gemini" | "mistral";
-      apiKey: string;
-      model: string;
-    },
+    { provider }: { provider: LlmProviderId },
     input: MetadataExtractionInput,
     evidenceLines: string[],
     candidates: CorrespondentCandidate[],
   ): Promise<LlmResolution | null> {
-    const prompt = this.buildPrompt(input, evidenceLines, candidates);
-    const rawResponse =
-      provider.provider === "openai"
-        ? await this.callOpenAi(provider.apiKey, provider.model, prompt)
-        : provider.provider === "gemini"
-          ? await this.callGemini(provider.apiKey, provider.model, prompt)
-          : await this.callMistral(provider.apiKey, provider.model, prompt);
+    const { text: rawResponse } = await this.llmService.completeWithFallback(
+      {
+        temperature: 0,
+        jsonMode: true,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You extract a document correspondent. Output valid JSON only. Be conservative and do not guess.",
+          },
+          { role: "user", content: this.buildPrompt(input, evidenceLines, candidates) },
+        ],
+      },
+      [provider],
+    );
 
     if (!rawResponse) {
       return null;
@@ -852,161 +830,6 @@ export class CorrespondentResolutionService {
       /f(?:ü|ue)r die patientin|f(?:ü|ue)r den patienten|patient(?:in)?\s*\/|patient(?:in)?$/i.test(value);
   }
 
-  private async callOpenAi(
-    apiKey: string,
-    model: string,
-    prompt: string,
-  ): Promise<string | null> {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        response_format: {
-          type: "json_object",
-        },
-        messages: [
-          {
-            role: "system",
-            content:
-              "You extract a document correspondent. Output valid JSON only. Be conservative and do not guess.",
-          },
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      this.logger.warn(`OpenAI correspondent extraction failed with status ${response.status}`);
-      return null;
-    }
-
-    const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-    };
-    const content = body.choices?.[0]?.message?.content;
-    if (typeof content === "string") {
-      return content;
-    }
-
-    if (Array.isArray(content)) {
-      return content
-        .map((item) => (typeof item?.text === "string" ? item.text : ""))
-        .join(" ");
-    }
-
-    return null;
-  }
-
-  private async callGemini(
-    apiKey: string,
-    model: string,
-    prompt: string,
-  ): Promise<string | null> {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: "application/json",
-          },
-          contents: [
-            {
-              parts: [{ text: prompt }],
-            },
-          ],
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      this.logger.warn(`Gemini correspondent extraction failed with status ${response.status}`);
-      return null;
-    }
-
-    const body = (await response.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{ text?: string }>;
-        };
-      }>;
-    };
-    return (
-      body.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text ?? "")
-        .join(" ")
-        .trim() ?? null
-    );
-  }
-
-  private async callMistral(
-    apiKey: string,
-    model: string,
-    prompt: string,
-  ): Promise<string | null> {
-    const response = await fetch(
-      `${this.configService.get("MISTRAL_API_BASE_URL")}/v1/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          response_format: {
-            type: "json_object",
-          },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You extract a document correspondent. Output valid JSON only. Be conservative and do not guess.",
-            },
-            {
-              role: "user",
-              content: prompt,
-            },
-          ],
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      this.logger.warn(`Mistral correspondent extraction failed with status ${response.status}`);
-      return null;
-    }
-
-    const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-    };
-    const content = body.choices?.[0]?.message?.content;
-    if (typeof content === "string") {
-      return content;
-    }
-
-    if (Array.isArray(content)) {
-      return content
-        .map((item) => (typeof item?.text === "string" ? item.text : ""))
-        .join(" ");
-    }
-
-    return null;
-  }
-
   private parseLlmResponse(value: string): Record<string, unknown> | null {
     const trimmed = value.trim();
     const direct = this.tryParseObject(trimmed);
@@ -1110,7 +933,8 @@ export class CorrespondentResolutionService {
       return 1;
     }
 
-    if (left.includes(right) || right.includes(left)) {
+    // Whole words only: "ing" is not part of "springer verlag".
+    if (` ${left} `.includes(` ${right} `) || ` ${right} `.includes(` ${left} `)) {
       const shorter = Math.min(left.length, right.length);
       return shorter >= 3 ? 0.9 : 0.78;
     }

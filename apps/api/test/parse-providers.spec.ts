@@ -81,6 +81,92 @@ describe("Parse provider mappers", () => {
     expect(result.chunkHints).toHaveLength(1);
   });
 
+  it("reads nested sections, lists, and tables of the layout parser", () => {
+    const paragraph = (text: string) => ({ textBlock: { type: "paragraph", text } });
+    const cell = (text: string) => ({ blocks: [paragraph(text)], rowSpan: 1, colSpan: 1 });
+    const result = mapGoogleDocumentAiResponse("google-document-ai-gemini-layout-parser", {
+      document: {
+        text: "",
+        documentLayout: {
+          blocks: [
+            {
+              blockId: "1",
+              pageSpan: { pageStart: 1, pageEnd: 2 },
+              textBlock: {
+                type: "heading-1",
+                text: "Tarifübersicht",
+                blocks: [
+                  { blockId: "2", ...paragraph("Gültig ab Januar.") },
+                  { blockId: "6", imageBlock: { mimeType: "image/png", imageText: "Muster Tarife" } },
+                  {
+                    blockId: "3",
+                    pageSpan: { pageStart: 2, pageEnd: 2 },
+                    textBlock: {
+                      type: "heading-2",
+                      text: "Leistungen",
+                      blocks: [
+                        {
+                          blockId: "4",
+                          pageSpan: { pageStart: 2, pageEnd: 2 },
+                          listBlock: {
+                            type: "unordered",
+                            listEntries: [
+                              { blocks: [paragraph("Beratung")] },
+                              { blocks: [paragraph("Wartung")] },
+                            ],
+                          },
+                        },
+                        {
+                          blockId: "5",
+                          pageSpan: { pageStart: 2, pageEnd: 2 },
+                          tableBlock: {
+                            caption: "Preise",
+                            headerRows: [{ cells: [cell("Tarif"), cell("Preis")] }],
+                            bodyRows: [{ cells: [cell("Basis"), cell("9,90 EUR")] }],
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(result.text.split("\n")).toEqual([
+      "Tarifübersicht",
+      "Gültig ab Januar.",
+      "Muster Tarife",
+      "Leistungen",
+      "Beratung",
+      "Wartung",
+      "Preise",
+      "| Tarif | Preis |",
+      "| Basis | 9,90 EUR |",
+    ]);
+    expect(result.pages.map((page) => page.lines.map((line) => line.text))).toEqual([
+      ["Tarifübersicht", "Gültig ab Januar.", "Muster Tarife"],
+      ["Leistungen", "Beratung", "Wartung", "Preise", "| Tarif | Preis |", "| Basis | 9,90 EUR |"],
+    ]);
+    expect(result.pages[1]!.blocks.map(({ role, lineIndices }) => ({ role, lineIndices }))).toEqual([
+      { role: "heading", lineIndices: [0] },
+      { role: "paragraph", lineIndices: [1] },
+      { role: "paragraph", lineIndices: [2] },
+      { role: "table", lineIndices: [3, 4, 5] },
+    ]);
+    expect(result.tables).toHaveLength(1);
+    expect(result.tables[0]).toMatchObject({ page: 2, title: "Preise" });
+    expect(result.tables[0]!.cells).toEqual([
+      expect.objectContaining({ row: 1, column: 1, text: "Tarif", kind: "header" }),
+      expect.objectContaining({ row: 1, column: 2, text: "Preis", kind: "header" }),
+      expect.objectContaining({ row: 2, column: 1, text: "Basis", kind: "body" }),
+      expect.objectContaining({ row: 2, column: 2, text: "9,90 EUR", kind: "body" }),
+    ]);
+  });
+
   it("maps Amazon Textract blocks into normalized lines and key-values", () => {
     const result = mapAmazonTextractResponse([
       {
@@ -421,6 +507,39 @@ describe("Parse provider mappers", () => {
     expect(cells).toHaveLength(4);
     expect(cells[0]).toMatchObject({ row: 1, column: 1, text: "Position", kind: "header" });
     expect(cells[3]).toMatchObject({ row: 2, column: 2, text: "89,00 EUR", kind: "body" });
+  });
+
+  it.each([
+    ["markdown", "tbl-0.md", "| Position | Betrag |\n|---|---|\n| Rate | 1.234,56 EUR |"],
+    [
+      "html",
+      "tbl-0.html",
+      "<table><tr><th>Position</th><th>Betrag</th></tr><tr><td>Rate</td><td>1.234,56&nbsp;EUR</td></tr></table>",
+    ],
+  ])("puts a separate %s table where the Mistral page links to it", (format, id, content) => {
+    const result = mapMistralOcrResponse({
+      pages: [
+        {
+          index: 0,
+          markdown: `# Rechnung\n\n[${id}](${id})\n\nVielen Dank.`,
+          tables: [{ id, content, format }],
+        },
+      ],
+    });
+
+    expect(result.text).toMatch(/# Rechnung\s+\| Position \| Betrag \|[\s\S]*\| Rate \| 1\.234,56 EUR \|\s+Vielen Dank\./);
+    expect(result.text).not.toContain("tbl-0");
+    expect(result.pages[0]!.lines.map((line) => line.text)).toContain("| Rate | 1.234,56 EUR |");
+    expect(result.tables[0]!.cells[3]).toMatchObject({ row: 2, column: 2, text: "1.234,56 EUR" });
+  });
+
+  it("keeps a separate Mistral table that the page text does not link to", () => {
+    const content = "| Position | Betrag |\n|---|---|\n| Rate | 1.234,56 EUR |";
+    const result = mapMistralOcrResponse({
+      pages: [{ index: 0, markdown: "# Rechnung", tables: [{ id: "tbl-0.md", content, format: "markdown" }] }],
+    });
+
+    expect(result.text).toContain("| Rate | 1.234,56 EUR |");
   });
 
   it("derives keyValues from Mistral markdown so deterministic extractors keep working", () => {

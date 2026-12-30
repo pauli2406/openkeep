@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { AppConfigService } from "../common/config/app-config.service";
-import { assertEmbeddings } from "./embedding.util";
+import { assertEmbeddings, embeddingTimeoutMs } from "./embedding.util";
+import { fetchWithTimeout } from "./http.util";
 import type { EmbeddingProvider, EmbeddingRequest, EmbeddingResponse } from "./provider.types";
 
 @Injectable()
@@ -27,18 +28,22 @@ export class OpenAiEmbeddingProvider implements EmbeddingProvider {
       throw new Error("OpenAI embedding configuration is incomplete");
     }
 
-    const response = await fetch("https://api.openai.com/v1/embeddings", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+    const response = await fetchWithTimeout(
+      "https://api.openai.com/v1/embeddings",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          input: input.texts,
+          encoding_format: "float",
+        }),
       },
-      body: JSON.stringify({
-        model,
-        input: input.texts,
-        encoding_format: "float",
-      }),
-    });
+      embeddingTimeoutMs(this.configService, input.inputType),
+    );
 
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");

@@ -14,7 +14,7 @@ import {
   TitleSummaryResponseSchema,
   TypedExtractionResponseSchema,
 } from "./agent-schemas";
-import { AMOUNT_PATTERN, findAmountValue, findTotalAmount } from "./amount.util";
+import { findAmountValue, findTotalAmount } from "./amount.util";
 import { CorrespondentResolutionService } from "./correspondent-resolution.service";
 import {
   DOCUMENT_TYPE_DEFINITIONS,
@@ -26,6 +26,7 @@ import {
 import { DocumentTypePolicyService } from "./document-type-policy.service";
 import { LlmService, type LlmProviderId } from "./llm.service";
 import {
+  DOCUMENT_LABEL,
   computeConfidence,
   dateToIso,
   normalizeAmountValue,
@@ -34,6 +35,7 @@ import {
 } from "./normalization.util";
 import type { MetadataExtractionInput, MetadataExtractionResult } from "./provider.types";
 import { getTypeSpecificExtractor } from "./type-specific-extractors";
+import { readMonthlyPremium } from "./type-specific-extractors/insurance-document.extractor";
 
 type AgentProvider = LlmProviderId | "deterministic" | "mistral-annotation";
 
@@ -956,7 +958,7 @@ export class AgenticDocumentIntelligenceService {
     let normalizedAmount = this.normalizeAmountField(fields.amount);
     let normalizedCurrency = this.normalizeCurrencyField(fields.currency, fields.amount);
     if (routing.documentType === "insurance_document") {
-      const insuranceAmount = this.resolveInsurancePremiumAmount(input.parsed.text);
+      const insuranceAmount = readMonthlyPremium(input.parsed.text);
       if (insuranceAmount === null) {
         // Insurance letters list many amounts (totals, employer shares, taxes).
         // When amounts exist but none matches an active-premium pattern, the value
@@ -1374,13 +1376,10 @@ export class AgenticDocumentIntelligenceService {
   }
 
   private normalizeCurrencyField(currency: unknown, amountSource: unknown): string | null {
-    if (typeof currency === "string") {
-      return normalizeCurrencyCode(currency);
-    }
-    if (typeof amountSource === "string") {
-      return normalizeCurrencyCode(amountSource);
-    }
-    return null;
+    return (
+      (typeof currency === "string" ? normalizeCurrencyCode(currency) : null) ??
+      (typeof amountSource === "string" ? normalizeCurrencyCode(amountSource) : null)
+    );
   }
 
   private cleanReferenceNumber(value: unknown): string | null {
@@ -1486,47 +1485,10 @@ export class AgenticDocumentIntelligenceService {
       lines.find(
         (line) =>
           line.length > 2 &&
-          !/invoice|rechnung|date|datum|due|fällig|faellig|zahlbar|amount|betrag|statement|reference|referenz/i.test(
-            line,
-          ),
+          !DOCUMENT_LABEL.test(line) &&
+          !/\b(?:over)?due\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
-  }
-
-  private resolveInsurancePremiumAmount(
-    text: string,
-  ): { amount: number; currency: string } | null {
-    const normalized = text.replace(/\u00a0/g, " ");
-    const activePremiumPatterns = [
-      new RegExp(String.raw`(?:gesamtmonatsbeitrag|monatsbeitrag(?:\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag)?|ihr neuer beitrag ab [^\n]*|neuer beitrag ab [^\n]*).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
-      new RegExp(String.raw`(?:monatliche(?:n)?\s+beitr(?:a|ä)ge|monatlicher\s+beitrag|h(?:ö|oe)he der monatlichen beitr(?:a|ä)ge).*?(${AMOUNT_PATTERN})\s*(EUR|€)`, "i"),
-    ];
-
-    for (const pattern of activePremiumPatterns) {
-      const match = normalized.match(pattern);
-      const amount = normalizeAmountValue(match?.[1]);
-      if (match && amount !== null) {
-        return {
-          amount,
-          currency: match[2] === "€" ? "EUR" : match[2].trim().toUpperCase(),
-        };
-      }
-    }
-
-    const lineBasedMonthly = normalized.match(
-      new RegExp(String.raw`(?:gesamtmonatsbeitrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4}|monatsbeitrag\s+f(?:ü|ue)r\s+den\s+gesamten\s+vertrag\s+ab\s+\d{2}\.\d{2}\.\d{2,4})[^\n]*?(${AMOUNT_PATTERN})(?:\s*(EUR|€))?`, "i"),
-    );
-    const monthlyAmount = normalizeAmountValue(lineBasedMonthly?.[1]);
-    if (lineBasedMonthly && monthlyAmount !== null) {
-      return {
-        amount: monthlyAmount,
-        currency: lineBasedMonthly[2] === "€" || !lineBasedMonthly[2] ? "EUR" : lineBasedMonthly[2].trim().toUpperCase(),
-      };
-    }
-
-    // No active-premium pattern matched: the letter only lists totals, employer
-    // shares, or tax figures — there is no reliable premium to extract.
-    return null;
   }
 
   private buildFieldProvenance(

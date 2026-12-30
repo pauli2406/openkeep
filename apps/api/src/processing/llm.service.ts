@@ -97,7 +97,9 @@ export class LlmService {
     return { provider: config.provider, model: config.model };
   }
 
-  getAvailableProviderInfos(providerOrder?: LlmProviderId[]): Array<{ provider: string; model: string }> {
+  getAvailableProviderInfos(
+    providerOrder?: LlmProviderId[],
+  ): Array<{ provider: LlmProviderId; model: string }> {
     return this.getProviderConfigs(providerOrder ?? this.getDefaultProviderOrder()).map((config) => ({
       provider: config.provider,
       model: config.model,
@@ -539,9 +541,21 @@ export class LlmService {
     }
 
     const result = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+      choices?: Array<{
+        finish_reason?: string | null;
+        message?: { content?: string | Array<{ text?: string }> };
+      }>;
     };
-    return this.extractChatCompletionText(result.choices?.[0]?.message?.content);
+    const choice = result.choices?.[0];
+    const text = this.extractChatCompletionText(choice?.message?.content);
+    if (!text?.trim()) {
+      // A reasoning model can use up the whole token limit before it answers.
+      this.logger.warn(
+        `Mistral model ${config.model} returned no answer (finish_reason: ${choice?.finish_reason ?? "none"})`,
+      );
+      return null;
+    }
+    return text;
   }
 
   private async *streamOpenAi(

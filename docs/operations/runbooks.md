@@ -198,6 +198,7 @@ The worker emits structured log events such as:
 
 - `document.processing_retry_scheduled`
 - `document.processing_failed_final`
+- `document.processing_follow_up_failed`
 - `document.embedding_enqueue_failed`
 
 When a final failure occurs:

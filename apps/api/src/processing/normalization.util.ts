@@ -10,6 +10,7 @@ const currencyAliases: Record<string, string> = {
   "$": "USD",
   usd: "USD",
   us$: "USD",
+  usdollar: "USD",
   gbp: "GBP",
   "£": "GBP",
   chf: "CHF",
@@ -27,6 +28,8 @@ const monthMap: Record<string, number> = {
   march: 3,
   maerz: 3,
   märz: 3,
+  mär: 3,
+  mrz: 3,
   apr: 4,
   april: 4,
   may: 5,
@@ -74,77 +77,134 @@ export const toUtcDateOnly = (year: number, month: number, day: number): Date | 
   return parsed;
 };
 
+// Only real month names: "Nr. 12 vom 15. März" must not be read as "12 vom 15".
+const MONTH_NAME = `(?:${Object.keys(monthMap)
+  .sort((left, right) => right.length - left.length)
+  .join("|")})(?![a-zäöüß])`;
+
+const toFullYear = (year: string): number =>
+  year.length === 2 ? Number(`20${year}`) : Number(year);
+
+type CalendarDate = { year: number; month: number | undefined; day: number };
+
+const FULL_DATE_FORMATS: Array<{
+  pattern: RegExp;
+  read: (match: RegExpMatchArray) => CalendarDate;
+}> = [
+  {
+    pattern: /(?<!\d)(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)/g,
+    read: ([, year, , month, day]) => ({
+      year: Number(year),
+      month: Number(month),
+      day: Number(day),
+    }),
+  },
+  {
+    pattern:
+      /(?<!\d|\d[./-])(\d{1,2})(?:[/-]|\.\s?)(\d{1,2})(?:[/-]|\.\s?)(\d{4}|\d{2})(?!\d|[./-]\d)/g,
+    read: ([text, first, second, year]) => {
+      const monthFirst = text.includes("/") && Number(first) <= 12;
+      return {
+        year: toFullYear(year!),
+        month: Number(monthFirst ? first : second),
+        day: Number(monthFirst ? second : first),
+      };
+    },
+  },
+  {
+    // "15. März 2024", "15th of January 2024", "15-Mar-24"
+    pattern: new RegExp(
+      String.raw`(?<!\d|\d[.,])(\d{1,2})(?:st|nd|rd|th|\.)?[-\s]*(?:of\s+)?(${MONTH_NAME})\.?[-\s]+(\d{4}|\d{2})(?!\d|[.,:]\d)`,
+      "gi",
+    ),
+    read: ([, day, month, year]) => ({
+      year: toFullYear(year!),
+      month: monthMap[month!.toLowerCase()],
+      day: Number(day),
+    }),
+  },
+  {
+    // "January 15, 2024"; the comma is already gone.
+    pattern: new RegExp(
+      String.raw`(?<![a-zäöüß])(${MONTH_NAME})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})(?!\d)`,
+      "gi",
+    ),
+    read: ([, month, day, year]) => ({
+      year: Number(year),
+      month: monthMap[month!.toLowerCase()],
+      day: Number(day),
+    }),
+  },
+];
+
+/** "30 Tage ab Rechnungsdatum 15.03.2024": the date starts a period, and the period's end is not written. */
+const PERIOD_BEFORE_DATE =
+  /\d\s*(?:tage?n?|wochen?|monate?n?|jahre?n?|days?|weeks?|months?|years?)\s+(?:ab|nach|seit|from|after)\s/i;
+
+/** The first date in a short text such as "Fällig am 15. März 2024". A month alone means its first day. */
 export const parseDateOnly = (raw: string | null | undefined): Date | null => {
   if (!raw?.trim()) {
     return null;
   }
 
-  const normalized = raw.trim().replace(/,\s+/g, " ");
-  const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (isoMatch) {
-    return toUtcDateOnly(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+  const normalized = raw.normalize("NFC").trim().replace(/,\s+/g, " ");
+
+  const [firstFullDate] = FULL_DATE_FORMATS.flatMap(({ pattern, read }) =>
+    [...normalized.matchAll(pattern)].map((match) => ({ index: match.index, ...read(match) })),
+  )
+    .filter(({ month, day }) => month && month <= 12 && day >= 1 && day <= 31)
+    .sort((left, right) => left.index - right.index);
+  if (PERIOD_BEFORE_DATE.test(normalized.slice(0, firstFullDate?.index))) {
+    return null;
+  }
+  if (firstFullDate) {
+    return toUtcDateOnly(firstFullDate.year, firstFullDate.month!, firstFullDate.day);
   }
 
-  const numericMatch = normalized.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
-  if (numericMatch) {
-    const year =
-      numericMatch[3].length === 2 ? Number(`20${numericMatch[3]}`) : Number(numericMatch[3]);
-    const first = Number(numericMatch[1]);
-    const second = Number(numericMatch[2]);
-    const useMonthFirst = normalized.includes("/") && first <= 12;
-    const month = useMonthFirst ? first : second;
-    const day = useMonthFirst ? second : first;
-    return toUtcDateOnly(year, month, day);
-  }
-
-  const textualMatch = normalized.match(/^([A-Za-zÄÖÜäöüß.]+)\s+(\d{1,2})\s+(\d{4})$/);
-  if (textualMatch) {
-    const month = monthMap[textualMatch[1].replace(/\./g, "").toLowerCase()];
-    if (!month) {
-      return null;
-    }
-
-    return toUtcDateOnly(Number(textualMatch[3]), month, Number(textualMatch[2]));
-  }
-
-  const monthYearMatch = normalized.match(
-    /(?:^|\s)(?:im\s+)?([A-Za-zÄÖÜäöüß.]+)\s+(\d{2}|\d{4})(?:$|\s)/i,
-  );
-  if (monthYearMatch) {
-    const month = monthMap[monthYearMatch[1].replace(/\./g, "").toLowerCase()];
+  for (const [, name, year] of normalized.matchAll(
+    /(?<!\S)([a-zäöüß]+)\.?\s+(\d{4}|\d{2})(?!\S)/gi,
+  )) {
+    const month = monthMap[name!.toLowerCase()];
     if (month) {
-      const yearText = monthYearMatch[2];
-      const year = yearText.length === 2 ? Number(`20${yearText}`) : Number(yearText);
-      return toUtcDateOnly(year, month, 1);
+      return toUtcDateOnly(toFullYear(year!), month, 1);
     }
   }
 
-  if (/[A-Za-zÄÖÜäöüß]/.test(normalized) && !/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}/.test(normalized)) {
-    return null;
-  }
-
-  const parsed = new Date(normalized);
-  if (Number.isNaN(parsed.getTime())) {
-    return null;
-  }
-
-  return toUtcDateOnly(
-    parsed.getUTCFullYear(),
-    parsed.getUTCMonth() + 1,
-    parsed.getUTCDate(),
-  );
+  const isoPeriod = normalized.match(/^((?:19|20)\d{2})(?:-(\d{1,2}))?$/);
+  return isoPeriod ? toUtcDateOnly(Number(isoPeriod[1]), Number(isoPeriod[2] ?? 1), 1) : null;
 };
 
 export const dateToIso = (value: Date | null | undefined): string | null =>
   value ? value.toISOString().slice(0, 10) : null;
 
+const isoCurrencyCodes = new Set(Intl.supportedValuesOf("currency"));
+
+// A letter before "$" makes it another currency: "CA$", "A$".
+const CURRENCY_MENTION = /€|£|(?<![a-z])(?:us)?\$|(?<![a-z])(?:eur|euros?|usd|gbp|chf)(?![a-z])/i;
+
+const CODE_BESIDE_NUMBER = /(?<![A-Za-z])[A-Z]{3}(?=\s?[-−]?\d)|(?<=\d[.,\-–]*\s?)[A-Z]{3}(?![A-Za-z])/g;
+
+/** The currency of a code ("eur"), a symbol, or a text with an amount ("149,90 € inkl. MwSt."). */
 export const normalizeCurrencyCode = (raw: string | null | undefined): string | null => {
   if (!raw?.trim()) {
     return null;
   }
 
   const key = raw.toLowerCase().replace(/[\d\s.,'’−-]/g, "");
-  return currencyAliases[key] ?? (key.toUpperCase().slice(0, 3) || null);
+  const code = key.toUpperCase();
+  if (currencyAliases[key]) {
+    return currencyAliases[key];
+  }
+  if (isoCurrencyCodes.has(code) || /^[a-z]{3}$/i.test(raw.trim())) {
+    return code;
+  }
+
+  const mention = raw.match(CURRENCY_MENTION)?.[0].toLowerCase();
+  if (mention) {
+    return currencyAliases[mention] ?? null;
+  }
+
+  return raw.match(CODE_BESIDE_NUMBER)?.find((candidate) => isoCurrencyCodes.has(candidate)) ?? null;
 };
 
 // documents.amount is numeric(12, 2); a larger number would fail the whole processing job.
@@ -214,6 +274,13 @@ export const slugWithFallback = (name: string, prefix: string): string => {
 // taxonomy CRUD, backfill migration 0020) must produce the same slug for the
 // same name, or lookups create duplicate tag rows.
 export const tagSlug = (name: string): string => slugWithFallback(name, "tag");
+
+/**
+ * A line that labels a value of the document and is therefore not its sender.
+ * "DATEV" and "Verrechnungsstelle" are senders.
+ */
+export const DOCUMENT_LABEL =
+  /\binvoice|(?<!ver)rechnung(?!s(?:stelle|zentrum|hof))|datum|\b(?:due ?)?dated?\b|fällig|\bamount|betrag/i;
 
 export const normalizeCorrespondentName = (
   raw: string | null | undefined,

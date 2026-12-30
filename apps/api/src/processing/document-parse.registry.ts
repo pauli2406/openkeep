@@ -1,7 +1,9 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { ParseProvider } from "@openkeep/types";
+import { stat } from "fs/promises";
 
 import { AppConfigService } from "../common/config/app-config.service";
+import { exec } from "./exec.util";
 import type { DocumentParseInput, DocumentParseProvider } from "./provider.types";
 
 interface ParseRegistryResult {
@@ -10,8 +12,24 @@ interface ParseRegistryResult {
   fallbackProvider: ParseProvider | null;
 }
 
+const MIB = 1024 * 1024;
+
+/**
+ * What each provider accepts in the request openkeep sends, as documented in December 2026.
+ * A lower value would turn away documents that the provider can read.
+ */
+const CLOUD_LIMITS: Record<Exclude<ParseProvider, "local-ocr">, { pages: number; bytes: number }> = {
+  "mistral-ocr": { pages: 1000, bytes: 50 * MIB },
+  "azure-ai-document-intelligence": { pages: 2000, bytes: 500 * MIB },
+  // 15 pages, or 30 without images in the response.
+  "google-document-ai-enterprise-ocr": { pages: 30, bytes: 40 * MIB },
+  "google-document-ai-gemini-layout-parser": { pages: 30, bytes: 40 * MIB },
+  "amazon-textract": { pages: 1, bytes: 10 * MIB },
+};
+
 @Injectable()
 export class DocumentParseProviderRegistry {
+  private readonly logger = new Logger(DocumentParseProviderRegistry.name);
   private readonly providers: Map<ParseProvider, DocumentParseProvider>;
 
   constructor(
@@ -57,7 +75,7 @@ export class DocumentParseProviderRegistry {
 
     try {
       return {
-        parsed: await activeProvider.parse(input),
+        parsed: await this.parse(activeProvider, input),
         fallbackUsed: false,
         fallbackProvider: null,
       };
@@ -68,10 +86,56 @@ export class DocumentParseProviderRegistry {
 
       const fallbackProvider = this.requireProvider(fallbackProviderId);
       return {
-        parsed: await fallbackProvider.parse(input),
+        parsed: await this.parse(fallbackProvider, input),
         fallbackUsed: true,
         fallbackProvider: fallbackProvider.provider,
       };
+    }
+  }
+
+  private async parse(provider: DocumentParseProvider, input: DocumentParseInput) {
+    if (provider.provider !== "local-ocr") {
+      await this.assertWithinCloudLimits(provider.provider, input);
+    }
+    return provider.parse(input);
+  }
+
+  /** Cloud providers bill by page, so an oversized document must not reach them. */
+  private async assertWithinCloudLimits(
+    provider: keyof typeof CLOUD_LIMITS,
+    input: DocumentParseInput,
+  ): Promise<void> {
+    const limits = CLOUD_LIMITS[provider];
+    const maxBytes = this.configService.get("PARSE_PROVIDER_MAX_BYTES") ?? limits.bytes;
+    const { size } = await stat(input.filePath);
+    if (size > maxBytes) {
+      throw new Error(
+        `The file has ${size} bytes, more than the ${maxBytes} that PARSE_PROVIDER_MAX_BYTES allows for ${provider}`,
+      );
+    }
+
+    if (input.mimeType !== "application/pdf") {
+      return;
+    }
+    const maxPages = this.configService.get("PARSE_PROVIDER_MAX_PAGES") ?? limits.pages;
+    const pages = await this.countPdfPages(input.filePath);
+    if (pages !== null && pages > maxPages) {
+      throw new Error(
+        `The document has ${pages} pages, more than the ${maxPages} that PARSE_PROVIDER_MAX_PAGES allows for ${provider}`,
+      );
+    }
+  }
+
+  private async countPdfPages(filePath: string): Promise<number | null> {
+    try {
+      const { stdout } = await exec("pdfinfo", [filePath]);
+      const pages = stdout.match(/^Pages:\s+(\d+)/m)?.[1];
+      return pages ? Number(pages) : null;
+    } catch (error) {
+      this.logger.warn(
+        `PARSE_PROVIDER_MAX_PAGES was not checked, pdfinfo failed: ${error instanceof Error ? error.message : error}`,
+      );
+      return null;
     }
   }
 

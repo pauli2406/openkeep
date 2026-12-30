@@ -1,7 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { ReviewReason } from "@openkeep/types";
 
-import { findAmountValue, findAmountWithCurrency, findTotalAmount } from "./amount.util";
+import {
+  findAmountBesideCurrency,
+  findAmountValue,
+  findAmountWithCurrency,
+  findTotalAmount,
+} from "./amount.util";
 import type {
   MetadataExtractionInput,
   MetadataExtractionResult,
@@ -9,6 +14,7 @@ import type {
 } from "./provider.types";
 import { DocumentTypePolicyService } from "./document-type-policy.service";
 import {
+  DOCUMENT_LABEL,
   computeConfidence,
   normalizeAmountValue,
   normalizeCurrencyCode,
@@ -144,9 +150,8 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
       lines.find(
         (line) =>
           line.length > 2 &&
-          !/invoice|rechnung|date|datum|due|fällig|zahlbar|amount|betrag|statement|reference|referenz/i.test(
-            line,
-          ),
+          !DOCUMENT_LABEL.test(line) &&
+          !/\b(?:over)?due\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
   }
@@ -156,8 +161,12 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
     const matchers: Array<{ name: string; pattern: RegExp }> = [
       { name: "Giftcard", pattern: /gutschein|gift\s*card|giftcard|voucher|geschenkkarte/ },
       { name: "Manual", pattern: /\bmanual\b|quick start guide|setup instructions|benutzerhandbuch/ },
+      // Before Utility Bill, whose "abrechnung" is part of every payslip's name.
+      {
+        name: "Payslip",
+        pattern: /payslip|pay\s*slip|(?:gehalts|lohn|entgelt|verdienst)abrechnung/,
+      },
       { name: "Utility Bill", pattern: /utility|wasser|electricity|strom|gas|trinkwasser|verbrauch|abrechnung/ },
-      { name: "Payslip", pattern: /payslip|pay\s*slip|gehaltsabrechnung|lohnabrechnung/ },
       { name: "Receipt", pattern: /receipt|quittung|kassenbon|\bbon\b/ },
       { name: "Statement", pattern: /statement|kontoauszug|account\s+statement/ },
       { name: "Insurance", pattern: /versicherung|insurance/ },
@@ -211,8 +220,10 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
   ): { value: number; currency: string | null } | null {
     for (const field of input.parsed.keyValues) {
       if (/betrag|gesamt|summe|total|amount due|zu zahlen/i.test(field.key)) {
-        const value = normalizeAmountValue(field.value);
         const currency = normalizeCurrencyCode(field.value);
+        // Without a currency, "3.450 kWh" or "24 Monate" is no amount of money.
+        const amountText = findAmountBesideCurrency(field.value) ?? (currency ? field.value : "");
+        const value = normalizeAmountValue(field.value) ?? findAmountValue(amountText);
         if (value !== null) {
           return {
             value,

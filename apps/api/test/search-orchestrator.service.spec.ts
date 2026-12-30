@@ -110,6 +110,9 @@ describe("SearchOrchestratorService", () => {
     };
     const explorerService = {
       listDeadlineItems: vi.fn().mockResolvedValue(deadlineItems),
+      summarizeDeadlineItems: vi
+        .fn()
+        .mockResolvedValue({ totalCount: 1, totalAmount: 89, currency: "EUR" }),
     };
 
     const service = new SearchOrchestratorService(
@@ -138,6 +141,35 @@ describe("SearchOrchestratorService", () => {
     expect(response.results).toEqual([]);
     expect(response.answer).toContain("1 offene Rechnung");
     expect(response.answer).toContain("89,00");
+  });
+
+  it.each([
+    ["Which invoices are open this month?", "I found 100 open invoices. Combined amount: €4,200.00."],
+    ["Which documents are pending review?", "I found 100 documents pending review."],
+    ["Which contracts expire this month?", "I found 100 contract documents"],
+  ])("states the total instead of the page size for %j", async (query, answer) => {
+    const page = { items: [makeDocument(), makeDocument()], total: 100, page: 1, pageSize: 2 };
+    const service = new SearchOrchestratorService(
+      makeLanguageDb("en") as never,
+      {
+        listReviewDocuments: vi.fn().mockResolvedValue(page),
+        listExpiringDocuments: vi.fn().mockResolvedValue(page),
+      } as never,
+      {
+        listDeadlineItems: vi.fn().mockResolvedValue([{ amount: 42, currency: "EUR" }]),
+        summarizeDeadlineItems: vi
+          .fn()
+          .mockResolvedValue({ totalCount: 100, totalAmount: 4200, currency: "EUR" }),
+      } as never,
+      disabledChatAgent as never,
+    );
+
+    const response = await service.answerQuery(
+      { query, maxDocuments: 5, maxCitations: 6, maxChunkMatches: 6 },
+      { userId: "user-1" } as never,
+    );
+
+    expect(response.answer).toContain(answer);
   });
 
   it("falls back to semantic answers for non-operational questions", async () => {
@@ -300,7 +332,12 @@ describe("SearchOrchestratorService", () => {
       listReviewDocuments: vi.fn(),
       listExpiringDocuments: vi.fn(),
     };
-    const explorerService = { listDeadlineItems: vi.fn().mockResolvedValue([]) };
+    const explorerService = {
+      listDeadlineItems: vi.fn().mockResolvedValue([]),
+      summarizeDeadlineItems: vi
+        .fn()
+        .mockResolvedValue({ totalCount: 0, totalAmount: null, currency: null }),
+    };
 
     const service = new SearchOrchestratorService(
       makeLanguageDb("en") as never,
@@ -527,6 +564,9 @@ describe("SearchOrchestratorService", () => {
     };
     const explorerService = {
       listDeadlineItems: vi.fn().mockResolvedValue([]),
+      summarizeDeadlineItems: vi
+        .fn()
+        .mockResolvedValue({ totalCount: 0, totalAmount: null, currency: null }),
     };
 
     const service = new SearchOrchestratorService(
@@ -642,6 +682,9 @@ describe("SearchOrchestratorService chat-agent degradation", () => {
     ];
     const explorerService = {
       listDeadlineItems: vi.fn().mockResolvedValue(deadlineItems),
+      summarizeDeadlineItems: vi
+        .fn()
+        .mockResolvedValue({ totalCount: 1, totalAmount: 89, currency: "EUR" }),
     };
 
     const service = new SearchOrchestratorService(

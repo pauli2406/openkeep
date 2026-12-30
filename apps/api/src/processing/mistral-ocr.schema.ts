@@ -61,10 +61,11 @@ export const MistralOcrBlockSchema = z
   })
   .passthrough();
 
-/** Table entry returned with `table_format: "markdown"` (content is a pipe table). */
+/** Table entry of a request with `table_format`: `content` in `format`, linked from the page by `id`. */
 export const MistralOcrTableSchema = z
   .object({
     id: z.string().nullish(),
+    format: z.string().nullish(),
     markdown: z.string().nullish(),
     content: z.string().nullish(),
     html: z.string().nullish(),

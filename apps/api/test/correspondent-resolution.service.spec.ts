@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CorrespondentResolutionService } from "../src/processing/correspondent-resolution.service";
 
-const createService = () =>
+const createService = (llmService: object = { getAvailableProviderInfos: () => [] }) =>
   new CorrespondentResolutionService(
     {
       db: {
@@ -11,12 +11,7 @@ const createService = () =>
         transaction: vi.fn(),
       },
     } as any,
-    {
-      get: vi.fn(() => undefined),
-    } as any,
-    {
-      getDefaultProviderOrder: vi.fn(() => ["openai", "gemini", "mistral"]),
-    } as any,
+    llmService as any,
   );
 
 const buildInput = (lines: string[]) => ({
@@ -204,7 +199,6 @@ describe("CorrespondentResolutionService", () => {
     (service as any).getProviders = vi.fn(() => [
       {
         provider: "openai",
-        apiKey: "test",
         model: "gpt-test",
       },
     ]);
@@ -233,7 +227,6 @@ describe("CorrespondentResolutionService", () => {
     (service as any).getProviders = vi.fn(() => [
       {
         provider: "openai",
-        apiKey: "test",
         model: "gpt-test",
       },
     ]);
@@ -262,7 +255,6 @@ describe("CorrespondentResolutionService", () => {
     (service as any).getProviders = vi.fn(() => [
       {
         provider: "openai",
-        apiKey: "test",
         model: "gpt-test",
       },
     ]);
@@ -306,12 +298,118 @@ describe("CorrespondentResolutionService", () => {
     expect(result.metadata.matchStrategy).toBe("new");
   });
 
+  it.each([
+    "Telekom Deutschland GmbH",
+    "Vodafone Deutschland",
+    "3M",
+    "3M Deutschland GmbH",
+    "1&1 Telecom GmbH",
+    "1&1 Internet",
+    "DATEV eG",
+    "ADAC Service GmbH",
+    "24 Stunden Pflege Muster GmbH",
+    "Privatärztliche Verrechnungsstelle Musterland",
+    "Gesamtverband Muster e.V.",
+    "Gesamtschule Musterstadt",
+    "Raiffeisen Service eG",
+    "Muster Service SE",
+    "Muster GmbH & Co. KG",
+  ])("accepts the company name %j", (name) => {
+    expect((createService() as any).blockedReasonForCandidate(name)).toBeNull();
+  });
+
+  it.each([
+    ["Germany", "address_or_contact"],
+    ["Musterstadt, Deutschland", "address_or_contact"],
+    ["Hauptstraße 12a", "address_or_contact"],
+    ["Hauptstr. 12, Muster GmbH", "address_or_contact"],
+    ["Muster GmbH, Musterweg 5, 12345 Musterstadt", "address_or_contact"],
+    ["Am Markt 12a", "address_or_contact"],
+    ["Am Markt 12B", "address_or_contact"],
+    ["12 Main Street", "address_or_contact"],
+    ["Seite 1 von 2", "address_or_contact"],
+    ["Tel. 0123 456", "address_or_contact"],
+    ["Kundenbetreuung Hotline", "address_or_contact"],
+    ["Rechnungsdatum", "document_metadata"],
+    ["Rechnung Muster GmbH", "document_metadata"],
+    ["Invoice Date", "document_metadata"],
+    ["Gesamtbetrag", "document_metadata"],
+    ["Gesamtpreis", "document_metadata"],
+    ["Gesamtkosten netto", "document_metadata"],
+    ["IBAN", "document_metadata"],
+  ])("still blocks %j", (line, reason) => {
+    expect((createService() as any).blockedReasonForCandidate(line)).toBe(reason);
+  });
+
+  it("keeps an existing correspondent whose name looks like an address", async () => {
+    const service = createService();
+    (service as any).findCandidateCorrespondents = vi.fn().mockResolvedValue([
+      { id: "c1", name: "7 Tage Markt", normalizedName: "7 tage markt", reason: "exact", score: 1 },
+    ]);
+    (service as any).getProviders = vi.fn(() => [{ provider: "openai", model: "gpt-test" }]);
+    (service as any).resolveWithLlm = vi.fn().mockResolvedValue({
+      rawName: "7 Tage Markt",
+      cleanDisplayName: "7 Tage Markt",
+      confidence: 0.95,
+      evidenceLines: ["7 Tage Markt"],
+      isLikelyOrganizationOrPerson: true,
+      shouldCreateNew: false,
+      selectedCandidateId: "c1",
+    });
+
+    const result = await service.resolve(buildInput(["7 Tage Markt"]), buildDeterministicResult(null));
+
+    expect(result.correspondentName).toBe("7 Tage Markt");
+    expect(result.metadata.matchStrategy).toBe("exact");
+  });
+
+  it.each([
+    ["ing", "springer verlag", false],
+    ["ing", "ingenieurbuero muster", false],
+    ["ing", "ing diba", true],
+    ["gothaer versicherung", "gothaer", true],
+    ["muster bank ag", "bank ag", true],
+  ])("compares %j with %j by whole words", (left, right, strong) => {
+    const score = (createService() as any).similarityScore(left, right);
+    expect(score >= 0.9).toBe(strong);
+  });
+
+  it("asks the LLM through the shared client, which limits and retries the request", async () => {
+    const completeWithFallback = vi.fn().mockResolvedValue({
+      text: JSON.stringify({
+        rawName: "Stadtwerke Musterstadt",
+        cleanDisplayName: "Stadtwerke Musterstadt",
+        confidence: 0.9,
+        shouldCreateNew: true,
+      }),
+      provider: "mistral",
+      model: "mistral-test",
+    });
+    const service = createService({
+      getAvailableProviderInfos: () => [{ provider: "mistral", model: "mistral-test" }],
+      completeWithFallback,
+    });
+    (service as any).findCandidateCorrespondents = vi.fn().mockResolvedValue([]);
+
+    const result = await service.resolve(
+      buildInput(["Stadtwerke Musterstadt"]),
+      buildDeterministicResult(null),
+    );
+
+    expect(completeWithFallback).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ temperature: 0, jsonMode: true }),
+      ["mistral"],
+    );
+    expect(result.correspondentName).toBe("Stadtwerke Musterstadt");
+    expect(result.metadata.provider).toBe("mistral");
+  });
+
   it("falls back to the next provider when the first cannot resolve", async () => {
     const service = createService();
     const attempts: string[] = [];
     (service as any).getProviders = vi.fn(() => [
-      { provider: "mistral", apiKey: "test", model: "mistral-small-latest" },
-      { provider: "openai", apiKey: "test", model: "gpt-test" },
+      { provider: "mistral", model: "mistral-small-latest" },
+      { provider: "openai", model: "gpt-test" },
     ]);
     (service as any).findCandidateCorrespondents = vi.fn().mockResolvedValue([]);
     (service as any).resolveWithLlm = vi.fn(async (provider: { provider: string }) => {

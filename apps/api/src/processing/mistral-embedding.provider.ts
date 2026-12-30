@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { AppConfigService } from "../common/config/app-config.service";
-import { assertEmbeddings } from "./embedding.util";
+import { assertEmbeddings, embeddingTimeoutMs } from "./embedding.util";
+import { fetchWithTimeout } from "./http.util";
 import type { EmbeddingProvider, EmbeddingRequest, EmbeddingResponse } from "./provider.types";
 
 @Injectable()
@@ -28,17 +29,21 @@ export class MistralEmbeddingProvider implements EmbeddingProvider {
       throw new Error("Mistral embedding configuration is incomplete");
     }
 
-    const response = await fetch(`${this.configService.get("MISTRAL_API_BASE_URL")}/v1/embeddings`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+    const response = await fetchWithTimeout(
+      `${this.configService.get("MISTRAL_API_BASE_URL")}/v1/embeddings`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          input: input.texts,
+        }),
       },
-      body: JSON.stringify({
-        model,
-        input: input.texts,
-      }),
-    });
+      embeddingTimeoutMs(this.configService, input.inputType),
+    );
 
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");

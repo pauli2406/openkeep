@@ -175,18 +175,26 @@ export const DOCUMENT_TYPE_DEFINITIONS: Record<SupportedDocumentType, DocumentTy
 };
 
 export const TYPE_KEYWORDS: Array<{ type: SupportedDocumentType; patterns: RegExp[] }> = [
-  { type: "invoice", patterns: [/invoice/i, /rechnung/i] },
+  {
+    type: "invoice",
+    patterns: [
+      /invoice/i,
+      /(?<!(?:gehalts|lohn|entgelt|verdienst|wertpapier|kauf|verkaufs)ab)rechnung/i,
+    ],
+  },
   { type: "receipt", patterns: [/receipt/i, /quittung/i, /kassenbon/i, /\bbon\b/i] },
   { type: "contract", patterns: [/contract/i, /vertrag/i, /agreement/i] },
+  // Before the types whose words appear in every footer or payslip, such as "Amtsgericht" or "Versicherung".
+  { type: "payslip", patterns: [/payslip/i, /(?:gehalts|lohn|entgelt|verdienst)abrechnung/i] },
+  {
+    type: "trade_confirmation",
+    patterns: [/trade confirmation/i, /wertpapierabrechnung/i, /kaufabrechnung/i, /verkaufsabrechnung/i, /transaction statement/i],
+  },
   { type: "giftcard", patterns: [/gutschein/i, /gift\s*card/i, /giftcard/i, /voucher/i, /geschenkkarte/i] },
   { type: "legal_document", patterns: [/gericht/i, /court/i, /legal/i, /anwalt/i, /klage/i, /aktenzeichen/i] },
   {
     type: "portfolio_statement",
     patterns: [/portfolio statement/i, /depotauszug/i, /depotwert/i, /portfolio valuation/i, /depotübersicht/i, /depotuebersicht/i],
-  },
-  {
-    type: "trade_confirmation",
-    patterns: [/trade confirmation/i, /wertpapierabrechnung/i, /kaufabrechnung/i, /verkaufsabrechnung/i, /transaction statement/i],
   },
   {
     type: "tax_statement",
@@ -199,7 +207,6 @@ export const TYPE_KEYWORDS: Array<{ type: SupportedDocumentType; patterns: RegEx
   { type: "tax_document", patterns: [/steuerbescheid/i, /finanzamt/i, /tax office/i] },
   { type: "utility_bill", patterns: [/utility/i, /strom/i, /wasser/i, /gas/i, /verbrauch/i] },
   { type: "bank_statement", patterns: [/kontoauszug/i, /bank statement/i, /account statement/i, /credit card statement/i] },
-  { type: "payslip", patterns: [/payslip/i, /gehaltsabrechnung/i, /lohnabrechnung/i] },
   { type: "insurance_document", patterns: [/insurance/i, /versicherung/i, /policy/i] },
 ];
 
