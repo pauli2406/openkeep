@@ -46,6 +46,7 @@ import {
   isOfflineCacheDisabled,
   markCachedDocumentViewed,
   offlineCacheDisabledReason,
+  offlineCacheOpenError,
   quarantinedCount,
   readCachedFileBytes,
   removeCachedDocument,
@@ -135,6 +136,8 @@ type OfflineArchiveContextValue = {
    * reason. Saying so beats reporting an empty copy that is actually disabled.
    */
   cacheDisabledReason: string | null;
+  /** Set while the copy is on this device but could not be opened, with the reason. */
+  cacheOpenError: string | null;
 };
 
 const OfflineArchiveContext = createContext<OfflineArchiveContextValue | null>(null);
@@ -171,6 +174,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
   const [quarantinedRows, setQuarantinedRows] = useState(0);
   const [maxBytes, setMaxBytesState] = useState(OFFLINE_CACHE_DEFAULT_MAX_BYTES);
   const [cacheDisabledReason, setCacheDisabled] = useState<string | null>(null);
+  const [cacheOpenError, setCacheOpenError] = useState<string | null>(null);
 
   const refreshCacheSummary = useCallback(async () => {
     const stats = await getCacheStats();
@@ -198,6 +202,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
     setCacheSummary(next);
     setQuarantinedRows(quarantinedCount());
     setCacheDisabled(isOfflineCacheDisabled() ? offlineCacheDisabledReason() : null);
+    setCacheOpenError(offlineCacheOpenError());
     return next;
   }, [scope]);
 
@@ -386,7 +391,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
      * So the bytes that were just downloaded are what gets written out, and
      * persisting them is a separate, best-effort step.
      */
-    let chunks = await readCachedFileBytes(document.id);
+    let chunks = await readCachedFileBytes(document.id).catch(() => []);
 
     if (chunks.length === 0) {
       const file = await fileCache.download(authFetch, document);
@@ -458,6 +463,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       clearCachedDocuments,
       quarantinedCount: quarantinedRows,
       cacheDisabledReason,
+      cacheOpenError,
       maxBytes,
       setMaxBytes,
     }),
@@ -467,6 +473,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       clearCachedDocuments,
       ensureCachedFile,
       cacheDisabledReason,
+      cacheOpenError,
       isConnected,
       isReady,
       loadCachedDocument,

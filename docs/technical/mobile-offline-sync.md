@@ -37,7 +37,13 @@ Falling back to plaintext would turn a missing keystore into a silent downgrade,
 which is the one outcome this must not have. If a key existed and cannot be read
 — a keystore reset, a backup restored onto another device — the database it sealed
 is unrecoverable ciphertext, so it is deleted and the copy starts empty rather
-than reopening a file that can never be read.
+than reopening a file that can never be read. The same happens when the keystore
+is silently empty and a new key meets an old file: the first statement after
+opening tests the key, and `file is not a database` counts as a lost key.
+
+Any other failure to open — a locked file, a full disk, a migration that failed —
+deletes nothing. Reads answer empty, `Available offline` shows the reason, deleting
+the copy reports the failure, and the next read or write tries to open it again.
 
 Document bytes live in the database as 512 KiB chunks rather than as files, so one
 cipher and one key cover everything and nothing holds a whole PDF in memory.
@@ -84,7 +90,9 @@ to cache if it is false.
 
 **Viewing a document decrypts it briefly.** `react-native-pdf` and the OS file
 viewer take a path, not a buffer, so the bytes are written to the cache directory
-while a document is open and deleted when it closes; a launch after a crash sweeps
+while a document is open and deleted when it closes. `useCachedFile` ties that copy
+to the screen showing it, for the detail screen and the review reader alike, and
+the path is never reused by a later visit. A launch after a crash sweeps
 whatever was left behind. That copy is plaintext for as long as the viewer is
 open, which is stated here rather than implied away.
 
@@ -136,7 +144,10 @@ bookkeeping: `CREATE TABLE IF NOT EXISTS` is a no-op on a database that already
 has the table, so without the chain a new column would never appear on an
 upgraded install and the offline filters would quietly read missing data. A
 database written before versioning existed carries `0` and is adopted as the
-oldest known shape, keeping what it cached. A database from a newer build, or
+oldest known shape, keeping what it cached. Creating the table, the steps and the
+version are one transaction, so a kill half way leaves the database as it was; the
+step that adds the date columns also accepts a table that already has them, which
+earlier releases could leave behind. A database from a newer build, or
 from a version too old to migrate, is discarded and re-caches as documents are
 opened — the cache is a convenience copy, so that is both safe and safer than
 reading a shape the app no longer describes.

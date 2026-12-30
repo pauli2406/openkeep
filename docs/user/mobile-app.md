@@ -180,7 +180,9 @@ connection.
 
 If a stored document ever turns out to be unreadable, the app removes it from the
 copy and says so on that screen rather than failing to open the list; it comes
-back the next time you open the document online. A document deleted from the
+back the next time you open the document online. If the whole copy cannot be
+opened, that screen gives the reason, documents still open with a connection, and
+the app keeps trying. A document deleted from the
 archive leaves the copy the next time you open it.
 
 What works from the local copy: browsing, the filters except category, sorting, searching titles,
