@@ -9,6 +9,11 @@ interface DurationMetric {
   labels?: Record<string, LabelValue>;
 }
 
+export interface MetricsSnapshot {
+  counters: Record<string, number>;
+  durations: Record<string, DurationMetric>;
+}
+
 @Injectable()
 export class MetricsService {
   private readonly counters = new Map<string, number>();
@@ -68,6 +73,36 @@ export class MetricsService {
 
   observeSemanticQueryDuration(seconds: number): void {
     this.observeDuration("openkeep_semantic_query_duration_seconds", seconds);
+  }
+
+  add(snapshot: Partial<MetricsSnapshot>): void {
+    for (const [key, value] of Object.entries(snapshot.counters ?? {})) {
+      this.counters.set(key, (this.counters.get(key) ?? 0) + value);
+    }
+    for (const [key, { count, sum, labels }] of Object.entries(snapshot.durations ?? {})) {
+      const current = this.durations.get(key);
+      this.durations.set(key, {
+        count: (current?.count ?? 0) + count,
+        sum: (current?.sum ?? 0) + sum,
+        labels,
+      });
+    }
+  }
+
+  /** Returns everything measured since the last call and starts again at zero. */
+  drain(): MetricsSnapshot {
+    const snapshot = this.snapshot();
+    this.counters.clear();
+    this.durations.clear();
+    return snapshot;
+  }
+
+  /** This process and another one together. */
+  combinedWith(other: Partial<MetricsSnapshot>): MetricsService {
+    const combined = new MetricsService();
+    combined.add(this.snapshot());
+    combined.add(other);
+    return combined;
   }
 
   renderPrometheus(dynamic: {
@@ -144,6 +179,13 @@ export class MetricsService {
     ];
 
     return `${lines.filter(Boolean).join("\n")}\n`;
+  }
+
+  private snapshot(): MetricsSnapshot {
+    return {
+      counters: Object.fromEntries(this.counters),
+      durations: Object.fromEntries(this.durations),
+    };
   }
 
   private incrementCounter(

@@ -4358,6 +4358,19 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(await databaseService.db.select().from(notifications)).toHaveLength(1);
     });
 
+    it("explains why a snapshot of another instance cannot be merged and changes nothing", async () => {
+      await becomeFreshInstance();
+      await seedDocument("Lease");
+      const snapshot = await exportSnapshot();
+      await becomeFreshInstance();
+
+      const response = await importSnapshot("merge", snapshot);
+      expect(response.status).toBe(409);
+      expect(response.body.message).toContain("document_types");
+      expect(response.body.message).toContain("different id");
+      expect(await databaseService.db.select().from(documents)).toEqual([]);
+    });
+
     it("refuses a snapshot whose correspondent points at a category it does not contain", async () => {
       await becomeFreshInstance();
       await seedCorrespondent("Landlord", (await categoryBySlug("housing")).id);
@@ -4785,6 +4798,486 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
         payload: { name: body.padding },
       });
       expect(otherRoute.statusCode).toBe(413);
+    });
+  });
+
+  describe("corrections, retries, and merges", () => {
+    const authorized = (call: request.Test) => call.set("Authorization", `Bearer ${accessToken}`);
+
+    const uploadText = async (title: string, text: string): Promise<string> => {
+      const response = await authorized(request(app.getHttpServer()).post("/api/documents"))
+        .field("title", title)
+        .attach("file", Buffer.from(text, "utf8"), {
+          filename: `${title}.txt`,
+          contentType: "text/plain",
+        });
+      expect(response.status).toBe(201);
+      return response.body.id;
+    };
+
+    const reprocess = (documentId: string) =>
+      processingService.processDocument({ documentId, force: true, parseProvider: "local-ocr" });
+
+    const readDocument = async (documentId: string) => {
+      const response = await authorized(
+        request(app.getHttpServer()).get(`/api/documents/${documentId}`),
+      );
+      expect(response.status).toBe(200);
+      return response.body;
+    };
+
+    const patchDocument = (documentId: string, body: Record<string, unknown>) =>
+      authorized(request(app.getHttpServer()).patch(`/api/documents/${documentId}`)).send(body);
+
+    const createTaxonomy = async (
+      kind: "tags" | "correspondents" | "document-types",
+      name: string,
+    ) => {
+      const response = await authorized(
+        request(app.getHttpServer()).post(`/api/taxonomies/${kind}`),
+      ).send({ name });
+      expect(response.status).toBe(201);
+      return response.body as { id: string; name: string; slug: string };
+    };
+
+    const mergeTaxonomy = async (kind: string, sourceId: string, targetId: string) => {
+      const response = await authorized(
+        request(app.getHttpServer()).post(`/api/taxonomies/${kind}/${sourceId}/merge`),
+      ).send({ targetId });
+      expect(response.status).toBe(201);
+    };
+
+    const deleteTaxonomy = async (kind: string, id: string) => {
+      const response = await authorized(
+        request(app.getHttpServer()).delete(`/api/taxonomies/${kind}/${id}`),
+      );
+      expect(response.status).toBe(200);
+    };
+
+    it("clears text fields that are set to null", async () => {
+      const documentId = await uploadText(`Clear ${randomUUID()}`, `Letter ${randomUUID()}`);
+      const values = { referenceNumber: "REF-1", holderName: "Holder", issuingAuthority: "Office" };
+      expect((await patchDocument(documentId, values)).body).toMatchObject(values);
+
+      const cleared = { referenceNumber: null, holderName: null, issuingAuthority: null };
+      expect((await patchDocument(documentId, cleared)).body).toMatchObject(cleared);
+    });
+
+    it("refuses impossible dates and stores readable ones in one format", async () => {
+      const documentId = await uploadText(`Dates ${randomUUID()}`, `Letter ${randomUUID()}`);
+      expect((await patchDocument(documentId, { dueDate: "2026-03-15" })).status).toBe(200);
+
+      const refused = await patchDocument(documentId, { dueDate: "2026-02-31" });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toContain("dueDate");
+      expect((await readDocument(documentId)).dueDate).toBe("2026-03-15");
+
+      const typed = await patchDocument(documentId, { dueDate: "17.04.2026" });
+      expect(typed.body.dueDate).toBe("2026-04-17");
+      expect(typed.body.metadata.manual.values.dueDate).toBe("2026-04-17");
+    });
+
+    it("reprocesses a document whose locked date was stored as it was typed", async () => {
+      const documentId = await uploadText(`Typed ${randomUUID()}`, `Letter ${randomUUID()}`);
+      await databaseService.pool.query(
+        `UPDATE documents SET metadata = metadata || $2::jsonb WHERE id = $1`,
+        [
+          documentId,
+          JSON.stringify({ manual: { lockedFields: ["dueDate"], values: { dueDate: "17.04.2026" } } }),
+        ],
+      );
+      await reprocess(documentId);
+      expect((await readDocument(documentId)).dueDate).toBe("2026-04-17");
+    });
+
+    it("finds inflected German words in the document list and highlights them", async () => {
+      const marker = `stadtwerk${randomUUID().slice(0, 8)}`;
+      const documentId = await uploadText(marker, `Letter ${randomUUID()}`);
+      await databaseService.pool.query(
+        `UPDATE documents SET language = 'de', full_text = $2 WHERE id = $1`,
+        [documentId, `Ihre Rechnung ${marker} liegt bei.`],
+      );
+
+      const response = await authorized(
+        request(app.getHttpServer()).get("/api/search/documents"),
+      ).query({ query: `Rechnungen ${marker}` });
+      expect(response.status).toBe(200);
+      expect(response.body.items.map((item: { id: string }) => item.id)).toEqual([documentId]);
+      expect(response.body.items[0].snippets[0]).toContain("<b>Rechnung</b>");
+    });
+
+    it("filters by text in every language through the index", async () => {
+      const marker = `kraftwerk${randomUUID().slice(0, 8)}`;
+      const texts = [
+        ["de", `Ihre Rechnung ${marker}`],
+        ["en", `Your payment ${marker}`],
+        [null, `Votre facture ${marker}`],
+      ];
+      const ids: string[] = [];
+      for (const [language, text] of texts) {
+        const documentId = await uploadText(`${marker} ${language}`, `Letter ${randomUUID()}`);
+        await databaseService.pool.query(
+          `UPDATE documents SET language = $2, full_text = $3 WHERE id = $1`,
+          [documentId, language, text],
+        );
+        ids.push(documentId);
+      }
+
+      const query = vi.spyOn(databaseService.pool, "query");
+      const search = async (text: string) => {
+        const response = await authorized(
+          request(app.getHttpServer()).get("/api/search/documents"),
+        ).query({ query: text });
+        expect(response.status).toBe(200);
+        expect(response.body.total).toBe(response.body.items.length);
+        return response.body.items.map((item: { id: string }) => item.id).sort();
+      };
+      expect(await search(marker)).toEqual([...ids].sort());
+      const [countSql, countParams] = query.mock.calls.find(([sql]) =>
+        String(sql).startsWith("SELECT count(*)::int AS total FROM documents"),
+      ) as unknown as [string, unknown[]];
+      query.mockRestore();
+      expect(await search(`Rechnungen ${marker}`)).toEqual([ids[0]]);
+      expect(await search(`payments ${marker}`)).toEqual([ids[1]]);
+      expect(await search(`facture ${marker}`)).toEqual([ids[2]]);
+
+      const client = await databaseService.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL enable_seqscan = off");
+        // With this few rows, the index on the owner would look just as cheap.
+        const plan = await client.query(
+          `EXPLAIN ${countSql.replace("d.owner_user_id = $1", "$1::uuid IS NOT NULL")}`,
+          countParams,
+        );
+        expect(JSON.stringify(plan.rows)).toContain("documents_search_vector_idx");
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    });
+
+    it("keeps bulk changes of tags and type when documents are reprocessed", async () => {
+      const suffix = randomUUID().slice(0, 8);
+      const added = await createTaxonomy("tags", `Added ${suffix}`);
+      const removed = await createTaxonomy("tags", `Removed ${suffix}`);
+      const type = await createTaxonomy("document-types", `Bulk kind ${suffix}`);
+      const documentId = await uploadText(`Bulk ${suffix}`, `Letter ${suffix}`);
+      await patchDocument(documentId, { tagIds: [removed.id] });
+
+      const bulk = async (path: string, body: Record<string, unknown>) => {
+        const response = await authorized(
+          request(app.getHttpServer()).post(`/api/documents/bulk/${path}`),
+        ).send({ documentIds: [documentId], ...body });
+        expect(response.body).toEqual({ updated: [documentId], failed: [] });
+      };
+      await bulk("tags", { tagId: added.id, action: "add" });
+      await bulk("tags", { tagId: removed.id, action: "remove" });
+      await bulk("type", { documentTypeId: type.id });
+
+      await reprocess(documentId);
+      const document = await readDocument(documentId);
+      expect(document.tags.map((tag: { id: string }) => tag.id)).toEqual([added.id]);
+      expect(document.documentType.id).toBe(type.id);
+    });
+
+    it("keeps manual choices valid when their taxonomy entry is merged or deleted", async () => {
+      const suffix = randomUUID().slice(0, 8);
+      const [tagA, tagB, tagC] = await Promise.all(
+        ["A", "B", "C"].map((name) => createTaxonomy("tags", `Tag${name} ${suffix}`)),
+      );
+      const [typeA, typeB] = await Promise.all(
+        ["A", "B"].map((name) => createTaxonomy("document-types", `Type${name} ${suffix}`)),
+      );
+      const [senderA, senderB] = await Promise.all(
+        ["A", "B"].map((name) => createTaxonomy("correspondents", `Sender${name} ${suffix}`)),
+      );
+      const documentId = await uploadText(`Locked ${suffix}`, `Letter ${suffix}`);
+      await patchDocument(documentId, {
+        tagIds: [tagA.id, tagB.id, tagC.id],
+        documentTypeId: typeA.id,
+        correspondentId: senderA.id,
+      });
+
+      await mergeTaxonomy("tags", tagA.id, tagB.id);
+      await deleteTaxonomy("tags", tagC.id);
+      await mergeTaxonomy("document-types", typeA.id, typeB.id);
+      await mergeTaxonomy("correspondents", senderA.id, senderB.id);
+      await reprocess(documentId);
+
+      const merged = await readDocument(documentId);
+      expect(merged.tags.map((tag: { id: string }) => tag.id)).toEqual([tagB.id]);
+      expect(merged.documentType.id).toBe(typeB.id);
+      expect(merged.correspondent.id).toBe(senderB.id);
+
+      await deleteTaxonomy("document-types", typeB.id);
+      await deleteTaxonomy("correspondents", senderB.id);
+      await reprocess(documentId);
+
+      const afterDelete = await readDocument(documentId);
+      expect(afterDelete.status).toBe("ready");
+      expect(afterDelete.metadata.manual.lockedFields).toEqual(["tagIds"]);
+    });
+
+    it("keeps the names of a merged correspondent as aliases of the target", async () => {
+      const suffix = randomUUID().slice(0, 8);
+      const source = await createTaxonomy("correspondents", `Telekom ${suffix}`);
+      const target = await createTaxonomy("correspondents", `Magenta ${suffix}`);
+      await databaseService.db.insert(correspondentAliases).values({
+        correspondentId: source.id,
+        alias: `T-Home ${suffix}`,
+        normalizedAlias: `t home ${suffix}`,
+      });
+
+      await mergeTaxonomy("correspondents", source.id, target.id);
+
+      const aliases = await databaseService.db
+        .select()
+        .from(correspondentAliases)
+        .where(eq(correspondentAliases.correspondentId, target.id));
+      expect(aliases.map((row) => row.normalizedAlias).sort()).toEqual([
+        `t home ${suffix}`,
+        `telekom ${suffix}`,
+      ]);
+    });
+
+    it("saves a correspondent whose slug needed a suffix and refuses a taken name", async () => {
+      const suffix = randomUUID().slice(0, 8);
+      const plain = await createTaxonomy("correspondents", `AB${suffix}`);
+      const dotted = await createTaxonomy("correspondents", `A.B${suffix}`);
+      expect(dotted.slug).toBe(`${plain.slug}-2`);
+      const rename = (id: string, name: string) =>
+        authorized(request(app.getHttpServer()).patch(`/api/taxonomies/correspondents/${id}`)).send({
+          name,
+        });
+
+      const unchanged = await rename(dotted.id, dotted.name);
+      expect(unchanged.status).toBe(200);
+      expect(unchanged.body.slug).toBe(dotted.slug);
+
+      const other = await createTaxonomy("correspondents", `Other ${suffix}`);
+      const colliding = await rename(other.id, `A/B${suffix}!`);
+      expect(colliding.status).toBe(409);
+      expect((await rename(other.id, `A B-${suffix}`)).body.slug).toBe(`a-b-${suffix}`);
+    });
+
+    it("imports every attachment once when a message has to be retried", async () => {
+      const { EmailIngestService } = await import("../src/email-ingest/email-ingest.service");
+      const emailIngestService = app.get(EmailIngestService);
+      const suffix = randomUUID().slice(0, 8);
+      const attachment = (name: string) => ({
+        filename: `${name}-${suffix}.pdf`,
+        contentType: "application/pdf",
+        content: Buffer.from(`%PDF-${name}-${suffix}`, "utf8"),
+      });
+      const messageId = `<retry-${suffix}@example.com>`;
+      const flagged: string[] = [];
+      const client = {
+        async fetchUnprocessed() {
+          return [
+            {
+              messageId,
+              from: "billing@vendor.example",
+              subject: "Two invoices",
+              receivedAt: null,
+              attachments: [attachment("first"), attachment("second")],
+            },
+          ];
+        },
+        async markProcessed(id: string) {
+          flagged.push(id);
+        },
+        async close() {},
+      };
+
+      // The first document is stored, but queueing it fails.
+      const enqueue = vi
+        .spyOn(processingService, "enqueueDocumentProcessing")
+        .mockRejectedValueOnce(new Error("queue down"));
+      expect((await emailIngestService.pollOnce(client)).failed).toBe(1);
+
+      // The second attachment fails while the first one is already there.
+      const upload = vi.spyOn(storageService, "uploadBuffer").mockRejectedValueOnce(new Error("storage down"));
+      expect((await emailIngestService.pollOnce(client)).failed).toBe(1);
+      upload.mockRestore();
+      expect(flagged).toEqual([]);
+
+      expect((await emailIngestService.pollOnce(client)).imported).toBe(1);
+      enqueue.mockRestore();
+      expect(flagged).toEqual([messageId]);
+
+      const { rows } = await databaseService.pool.query(
+        `SELECT d.title, count(j.id)::int AS jobs FROM documents d
+         LEFT JOIN processing_jobs j ON j.document_id = d.id
+         WHERE d.title LIKE $1 GROUP BY d.id, d.title ORDER BY d.title`,
+        [`%-${suffix}.pdf`],
+      );
+      expect(rows).toEqual([
+        { title: `first-${suffix}.pdf`, jobs: 1 },
+        { title: `second-${suffix}.pdf`, jobs: 1 },
+      ]);
+    });
+
+    it("continues a message that an older release imported in part", async () => {
+      const { EmailIngestService } = await import("../src/email-ingest/email-ingest.service");
+      const suffix = randomUUID().slice(0, 8);
+      const attachments = ["first", "second"].map((name) => ({
+        filename: `${name}-${suffix}.pdf`,
+        contentType: "application/pdf",
+        content: Buffer.from(`%PDF-${name}-${suffix}`, "utf8"),
+      }));
+      // The older release gave this document a random id and recorded no message.
+      const older = await documentsService.uploadDocument({
+        principal: { userId: ownerUserId, email: "owner@test.local", type: "api-token" },
+        buffer: attachments[0].content,
+        filename: attachments[0].filename,
+        mimeType: "application/pdf",
+        metadata: { source: "email" },
+      });
+
+      const poll = async (messageId: string, receivedAt: Date) => {
+        const summary = await app.get(EmailIngestService).pollOnce({
+          async fetchUnprocessed() {
+            return [
+              { messageId, from: "billing@vendor.example", subject: "Two", receivedAt, attachments },
+            ];
+          },
+          async markProcessed() {},
+          async close() {},
+        });
+        expect(summary.imported).toBe(1);
+        const { rows } = await databaseService.pool.query<{ document_ids: string[] }>(
+          `SELECT document_ids FROM ingested_emails WHERE message_id = $1`,
+          [messageId],
+        );
+        return rows[0].document_ids;
+      };
+
+      const continued = await poll(`<older-${suffix}@example.com>`, new Date("2026-08-01T08:00:00Z"));
+      expect(continued[0]).toBe(older.id);
+      expect(continued).toHaveLength(2);
+
+      // The same files in another message are filed again, as before.
+      const resent = await poll(`<resent-${suffix}@example.com>`, new Date("2026-08-01T09:00:00Z"));
+      expect(resent.filter((id) => continued.includes(id))).toEqual([]);
+    });
+
+    it("leaves finished tasks out of the digest and reminds again when a task is reopened", async () => {
+      const { NotificationsService } = await import("../src/notifications/notifications.service");
+      const { EmailDigestService } = await import("../src/notifications/email-digest.service");
+      const { MailerService } = await import("../src/notifications/mailer.service");
+      const notificationsService = app.get(NotificationsService);
+      const today = "2026-09-10";
+      const suffix = randomUUID().slice(0, 8);
+      const announced = await uploadText(`Announced ${suffix}`, `Letter one ${suffix}`);
+      const reopened = await uploadText(`Reopened ${suffix}`, `Letter two ${suffix}`);
+      const complete = (documentId: string, taskCompletedAt: string | null) =>
+        patchDocument(documentId, { taskCompletedAt });
+
+      await patchDocument(announced, { dueDate: "2026-09-01" });
+      await patchDocument(reopened, { dueDate: "2026-09-01" });
+      await notificationsService.scanDeadlines(today);
+      await databaseService.pool.query(
+        `UPDATE notifications SET desktop_delivered_at = now() WHERE document_id = $1`,
+        [announced],
+      );
+      await complete(announced, "2026-09-09T10:00:00Z");
+      await complete(reopened, "2026-09-09T10:00:00Z");
+      await notificationsService.scanDeadlines(today);
+      await complete(reopened, null);
+      await notificationsService.scanDeadlines(today);
+
+      const texts: string[] = [];
+      const send = vi.spyOn(app.get(MailerService), "send").mockImplementation(async (mail) => {
+        texts.push(mail.text);
+      });
+      await databaseService.pool.query(`UPDATE users SET email_digest_enabled = true`);
+      try {
+        await app.get(EmailDigestService).runDigest(today);
+      } finally {
+        send.mockRestore();
+        await databaseService.pool.query(`UPDATE users SET email_digest_enabled = false`);
+      }
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toContain(`Reopened ${suffix}`);
+      expect(texts[0]).not.toContain(`Announced ${suffix}`);
+    });
+
+    it("breaks off a tax export when storage fails instead of reporting a missing file", async () => {
+      const suffix = randomUUID().slice(0, 8);
+      const tag =
+        (await databaseService.db.select().from(tags).where(eq(tags.slug, "tax")))[0] ??
+        (await createTaxonomy("tags", "tax"));
+      const documentId = await uploadText(`Tax ${suffix}`, `Letter ${suffix}`);
+      await patchDocument(documentId, { tagIds: [tag.id], issueDate: "1999-05-01" });
+
+      const stream = vi
+        .spyOn(storageService, "getObjectStream")
+        .mockRejectedValue(new Error("storage timeout"));
+      try {
+        const outcome = await authorized(request(app.getHttpServer()).get("/api/taxes/1999/export"))
+          .buffer(true)
+          .then(
+            (response) => response.status,
+            () => "aborted",
+          );
+        expect(outcome).not.toBe(200);
+      } finally {
+        stream.mockRestore();
+      }
+    });
+
+    it("shows on the API what the worker process counted, across worker restarts", async () => {
+      const { MetricsService } = await import("../src/common/metrics/metrics.service");
+      const { WorkerMetricsPublisher, WorkerMetricsStore } = await import(
+        "../src/common/metrics/worker-metrics.service"
+      );
+      const failedJobs = async () => {
+        const response = await request(app.getHttpServer()).get("/api/metrics");
+        const [, value] = /openkeep_processing_jobs_total\{outcome="failed"\} (\d+)/.exec(
+          response.text,
+        )!;
+        return { count: Number(value), text: response.text };
+      };
+      const before = await failedJobs();
+
+      for (let restart = 0; restart < 2; restart += 1) {
+        const workerMetrics = new MetricsService();
+        const publisher = new WorkerMetricsPublisher(
+          { get: () => false } as never,
+          workerMetrics,
+          app.get(WorkerMetricsStore),
+        );
+        workerMetrics.incrementProcessingJobsTotal("failed");
+        workerMetrics.observeParseDuration("worker-only", 1.5);
+        await publisher.publish();
+        await publisher.publish();
+      }
+
+      const after = await failedJobs();
+      expect(after.count).toBe(before.count + 2);
+      expect(after.text).toContain(
+        'openkeep_parse_duration_seconds_count{provider="worker-only"} 2',
+      );
+      expect(after.text).toContain('openkeep_parse_duration_seconds_sum{provider="worker-only"} 3');
+    });
+
+    it("keeps every rejected watch-folder file when names repeat", async () => {
+      const { readdir } = await import("fs/promises");
+      const name = `scan-${randomUUID()}`;
+      for (const content of ["first", "second", "third"]) {
+        await writeFile(resolve(watchFolderPath, `${name}.xyz`), content);
+        const scan = await authorized(
+          request(app.getHttpServer()).post("/api/archive/watch-folder/scan"),
+        ).send({});
+        expect(scan.body.summary.unsupported).toBe(1);
+      }
+
+      const failed = resolve(watchFolderPath, "failed");
+      const kept = (await readdir(failed)).filter((entry) => entry.startsWith(name)).sort();
+      expect(kept).toEqual([`${name}-2.xyz`, `${name}-3.xyz`, `${name}.xyz`]);
+      const contents = await Promise.all(kept.map((entry) => readFile(resolve(failed, entry), "utf8")));
+      expect(contents).toEqual(["second", "third", "first"]);
     });
   });
 });

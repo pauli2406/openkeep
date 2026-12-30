@@ -63,7 +63,9 @@ import { DatabaseService, type DatabaseTransaction } from "../common/db/database
 import { MetricsService } from "../common/metrics/metrics.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
 import { CorrespondentIntelligenceService } from "../explorer/correspondent-intelligence.service";
+import { BossService } from "../processing/boss.service";
 import { annotateCitationUsage, buildCitationQuote } from "../processing/citation-usage.util";
+import { DOCUMENT_PROCESSING_QUEUE } from "../processing/constants";
 import { padEmbedding, serializeHalfVector } from "../processing/embedding.util";
 import { LlmAnswerProvider } from "../processing/llm-answer.provider";
 import { LlmService } from "../processing/llm.service";
@@ -77,6 +79,8 @@ import {
 import { rankHybridResults } from "../search/semantic-ranking.util";
 
 interface UploadDocumentInput {
+  /** Makes the upload repeatable: a second one with the same id finishes the first. */
+  id?: string;
   principal: AuthenticatedPrincipal;
   buffer: Buffer;
   filename: string;
@@ -131,6 +135,27 @@ interface DocumentRow {
     : null;
 }
 
+/**
+ * Filter, ranking, and snippets must use the same language, on both the text and
+ * the query. Otherwise "Rechnungen" does not find a document that says "Rechnung".
+ */
+const LANGUAGE_REGCONFIG = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
+const textQuery = (placeholder: string): string =>
+  `websearch_to_tsquery(${LANGUAGE_REGCONFIG}, ${placeholder})`;
+
+/**
+ * Equals `d.search_vector @@ textQuery(...)`. An index only helps if the query does
+ * not depend on the row, hence one comparison per language.
+ */
+const textMatch = (placeholder: string): string => {
+  const matches = (regconfig: string) =>
+    `d.search_vector @@ websearch_to_tsquery('${regconfig}', ${placeholder})`;
+  const language = "coalesce(d.language, '')";
+  return `(${matches("german")} AND ${language} = 'de'
+    OR ${matches("english")} AND ${language} = 'en'
+    OR ${matches("simple")} AND ${language} NOT IN ('de', 'en'))`;
+};
+
 /** Where the original with this SHA-256 is stored. */
 export const contentKey = (checksum: string): string => `documents/${checksum}`;
 
@@ -162,6 +187,7 @@ export class DocumentsService {
     @Inject(ObjectStorageService) private readonly storageService: ObjectStorageService,
     @Inject(forwardRef(() => ProcessingService))
     private readonly processingService: ProcessingService,
+    @Inject(BossService) private readonly bossService: BossService,
     @Inject(MetricsService) private readonly metricsService: MetricsService,
     @Inject(forwardRef(() => CorrespondentIntelligenceService))
     private readonly correspondentIntelligenceService: CorrespondentIntelligenceService,
@@ -172,6 +198,10 @@ export class DocumentsService {
   async uploadDocument(input: UploadDocumentInput): Promise<UploadDocumentResponse> {
     if (input.buffer.length === 0) {
       throw new BadRequestException("Uploaded file is empty");
+    }
+
+    if (input.id && (await this.resumeUpload(input.id))) {
+      return { ...(await this.getDocument(input.id)), duplicateOf: null };
     }
 
     const checksum = this.computeChecksum(input.buffer);
@@ -214,6 +244,7 @@ export class DocumentsService {
       const [created] = await tx
         .insert(documents)
         .values({
+          id: input.id,
           ownerUserId: input.principal.userId,
           fileId: fileRecord.id,
           title,
@@ -250,6 +281,22 @@ export class DocumentsService {
     };
   }
 
+  /** False if no document has this id yet. */
+  private async resumeUpload(documentId: string): Promise<boolean> {
+    const [existing] = await this.databaseService.db
+      .select({ status: documents.status })
+      .from(documents)
+      .where(eq(documents.id, documentId))
+      .limit(1);
+    if (
+      existing?.status === "pending" &&
+      !(await this.bossService.hasActiveJobForDocument(DOCUMENT_PROCESSING_QUEUE, documentId))
+    ) {
+      await this.processingService.enqueueDocumentProcessing(documentId, false);
+    }
+    return existing !== undefined;
+  }
+
   async listDocuments(
     request: SearchDocumentsRequest,
     ownerUserId?: string,
@@ -262,20 +309,17 @@ export class DocumentsService {
     const { whereSql, params } = this.buildDocumentFilterQuery(filters, ownerUserId);
     const hasTextQuery = Boolean(request.query?.trim());
 
-    const langRegconfig = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
-
     let snippetSql = "NULL::text AS snippet";
     let rankSql = "0::float AS rank";
+    let baseWhere = whereSql;
     if (hasTextQuery) {
       params.push(request.query!.trim());
       const placeholder = `$${params.length}`;
-      snippetSql = `ts_headline(${langRegconfig}, coalesce(d.full_text, ''), websearch_to_tsquery('simple', ${placeholder}), 'MaxFragments=2, MaxWords=18, MinWords=5') AS snippet`;
-      rankSql = `ts_rank_cd(to_tsvector(${langRegconfig}, coalesce(d.full_text, '')), websearch_to_tsquery('simple', ${placeholder})) AS rank`;
+      const query = textQuery(placeholder);
+      snippetSql = `ts_headline(${LANGUAGE_REGCONFIG}, coalesce(d.full_text, ''), ${query}, 'MaxFragments=2, MaxWords=18, MinWords=5') AS snippet`;
+      rankSql = `ts_rank_cd(d.search_vector, ${query}) AS rank`;
+      baseWhere = `${whereSql} AND ${textMatch(placeholder)}`;
     }
-
-    const baseWhere = hasTextQuery
-      ? `${whereSql} AND to_tsvector('simple', coalesce(d.full_text, '')) @@ websearch_to_tsquery('simple', $${params.length})`
-      : whereSql;
 
     const normalizedFilters = {
       ...filters,
@@ -806,12 +850,17 @@ export class DocumentsService {
 
   async updateDocument(
     documentId: string,
-    input: UpdateDocumentInput,
+    request: UpdateDocumentInput,
     principal: AuthenticatedPrincipal,
   ): Promise<Document> {
+    const input = this.withIsoDates(request);
     const existing = await this.getDocument(documentId);
     const previousCorrespondentId = existing.correspondent?.id ?? null;
-    const manualOverrides = this.buildManualOverrides(existing, input, principal.userId);
+    const manualOverrides = this.buildManualOverrides(
+      existing.metadata.manual,
+      input,
+      principal.userId,
+    );
 
     await this.databaseService.db.transaction(async (tx) => {
       await tx
@@ -854,9 +903,9 @@ export class DocumentsService {
               : input.currency === null
                 ? null
                 : normalizeCurrencyCode(input.currency),
-          referenceNumber: input.referenceNumber ?? undefined,
-          holderName: input.holderName ?? undefined,
-          issuingAuthority: input.issuingAuthority ?? undefined,
+          referenceNumber: input.referenceNumber,
+          holderName: input.holderName,
+          issuingAuthority: input.issuingAuthority,
           correspondentId:
             input.correspondentId === null ? null : input.correspondentId ?? undefined,
           documentTypeId:
@@ -1255,23 +1304,14 @@ export class DocumentsService {
     // for requests with a large pageSize.
     const keywordCandidateLimit = Math.max(KEYWORD_CANDIDATE_MIN_LIMIT, page * pageSize);
 
-    // Filter and ranking must use the SAME language-aware regconfig: filtering with
-    // 'simple' while ranking with 'german'/'english' meant a stemmed German query
-    // ("Rechnungen") never matched a document containing only "Rechnung" — the
-    // unstemmed filter silently capped recall before ranking ever ran.
-    const langRegconfig = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
-    const buildKeywordMatchSql = (placeholder: number) =>
-      `to_tsvector(${langRegconfig}, coalesce(d.full_text, '')) @@ websearch_to_tsquery(${langRegconfig}, $${placeholder})`;
-    const keywordMatchSql = buildKeywordMatchSql(params.length + 1);
+    const keywordPlaceholder = `$${params.length + 1}`;
+    const keywordMatchSql = textMatch(keywordPlaceholder);
     const [keywordRows, keywordTotalRows] = await Promise.all([
       this.databaseService.pool.query<{
         id: string;
         rank: string;
       }>(
-        `SELECT d.id, ts_rank_cd(
-            to_tsvector(${langRegconfig}, coalesce(d.full_text, '')),
-            websearch_to_tsquery(${langRegconfig}, $${params.length + 1})
-         ) AS rank
+        `SELECT d.id, ts_rank_cd(d.search_vector, ${textQuery(keywordPlaceholder)}) AS rank
          FROM documents d
          WHERE ${whereSql}
            AND ${keywordMatchSql}
@@ -1338,7 +1378,7 @@ export class DocumentsService {
         `SELECT COUNT(*)::text AS total
          FROM documents d
          WHERE d.id = ANY($1::uuid[])
-           AND NOT (${buildKeywordMatchSql(2)})`,
+           AND NOT ${textMatch("$2")}`,
         [vectorCandidateIds, queryText],
       );
       vectorOnlyTotal = Number(vectorOnlyRows.rows[0]?.total ?? 0);
@@ -2893,8 +2933,29 @@ export class DocumentsService {
     };
   }
 
+  /**
+   * Some clients send dates as the user typed them. The column and the manual
+   * lock have to hold the same day, and an unreadable date must not clear it.
+   */
+  private withIsoDates(input: UpdateDocumentInput): UpdateDocumentInput {
+    const result = { ...input };
+    for (const field of ["issueDate", "dueDate", "expiryDate"] as const) {
+      const value = input[field];
+      if (value === undefined) {
+        continue;
+      }
+      // Without its time part, "2026-02-31T00:00:00Z" is refused, not moved to March.
+      const date = parseDateOnly(value?.replace(/^(\d{4}-\d{2}-\d{2})T.*$/, "$1"));
+      if (value?.trim() && !date) {
+        throw new BadRequestException(`${field} is not a valid date; expected YYYY-MM-DD`);
+      }
+      result[field] = dateToIso(date);
+    }
+    return result;
+  }
+
   private buildManualOverrides(
-    existing: Document,
+    existing: ManualOverrides | undefined,
     input: UpdateDocumentInput,
     userId: string,
   ): ManualOverrides | undefined {
@@ -2903,12 +2964,12 @@ export class DocumentsService {
       MANUAL_OVERRIDE_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(input, field));
 
     if (!hadManualChanges) {
-      return existing.metadata.manual;
+      return existing;
     }
 
-    const nextLockedFields = new Set(existing.metadata.manual?.lockedFields ?? []);
+    const nextLockedFields = new Set(existing?.lockedFields ?? []);
     const nextValues: ManualOverrides["values"] = {
-      ...(existing.metadata.manual?.values ?? {}),
+      ...(existing?.values ?? {}),
     };
 
     for (const field of input.clearLockedFields ?? []) {
@@ -3008,6 +3069,34 @@ export class DocumentsService {
     };
   }
 
+  private async lockForBulkChange(tx: DatabaseTransaction, documentIds: string[]) {
+    return tx
+      .select({ id: documents.id, metadata: documents.metadata })
+      .from(documents)
+      .where(inArray(documents.id, documentIds))
+      .orderBy(asc(documents.id))
+      .for("update");
+  }
+
+  /** Locks the changed fields, so that reprocessing keeps them. */
+  private async saveManualChange(
+    tx: DatabaseTransaction,
+    row: { id: string; metadata: DocumentMetadata },
+    change: UpdateDocumentInput,
+    userId: string,
+  ): Promise<void> {
+    await tx
+      .update(documents)
+      .set({
+        metadata: this.withManualMetadata(
+          row.metadata,
+          this.buildManualOverrides(row.metadata.manual, change, userId),
+        ),
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, row.id));
+  }
+
   async bulkTagDocuments(
     principal: AuthenticatedPrincipal,
     input: BulkTagDocumentsRequest,
@@ -3027,21 +3116,37 @@ export class DocumentsService {
     );
 
     if (owned.length > 0) {
-      if (input.action === "add") {
-        await this.databaseService.db
-          .insert(documentTagLinks)
-          .values(owned.map((documentId) => ({ documentId, tagId: input.tagId })))
-          .onConflictDoNothing();
-      } else {
-        await this.databaseService.db
-          .delete(documentTagLinks)
-          .where(
-            and(
-              inArray(documentTagLinks.documentId, owned),
-              eq(documentTagLinks.tagId, input.tagId),
-            ),
-          );
-      }
+      await this.databaseService.db.transaction(async (tx) => {
+        const rows = await this.lockForBulkChange(tx, owned);
+        let changed = new Set(owned);
+        if (input.action === "add") {
+          await tx
+            .insert(documentTagLinks)
+            .values(owned.map((documentId) => ({ documentId, tagId: input.tagId })))
+            .onConflictDoNothing();
+        } else {
+          const removed = await tx
+            .delete(documentTagLinks)
+            .where(
+              and(
+                inArray(documentTagLinks.documentId, owned),
+                eq(documentTagLinks.tagId, input.tagId),
+              ),
+            )
+            .returning({ documentId: documentTagLinks.documentId });
+          // A document that never had the tag was not corrected.
+          changed = new Set(removed.map((link) => link.documentId));
+        }
+
+        const links = await tx
+          .select()
+          .from(documentTagLinks)
+          .where(inArray(documentTagLinks.documentId, owned));
+        for (const row of rows.filter(({ id }) => changed.has(id))) {
+          const tagIds = links.filter((link) => link.documentId === row.id).map((link) => link.tagId);
+          await this.saveManualChange(tx, row, { tagIds }, principal.userId);
+        }
+      });
 
       await this.databaseService.db.insert(auditEvents).values(
         owned.map((documentId) => ({
@@ -3080,10 +3185,21 @@ export class DocumentsService {
     );
 
     if (owned.length > 0) {
-      await this.databaseService.db
-        .update(documents)
-        .set({ documentTypeId: input.documentTypeId, updatedAt: new Date() })
-        .where(inArray(documents.id, owned));
+      await this.databaseService.db.transaction(async (tx) => {
+        const rows = await this.lockForBulkChange(tx, owned);
+        await tx
+          .update(documents)
+          .set({ documentTypeId: input.documentTypeId })
+          .where(inArray(documents.id, owned));
+        for (const row of rows) {
+          await this.saveManualChange(
+            tx,
+            row,
+            { documentTypeId: input.documentTypeId },
+            principal.userId,
+          );
+        }
+      });
 
       await this.databaseService.db.insert(auditEvents).values(
         owned.map((documentId) => ({

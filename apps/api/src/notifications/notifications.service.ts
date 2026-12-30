@@ -51,7 +51,8 @@ export class NotificationsService {
    * Arm notification records for every deadline that has entered a window,
    * and invalidate records whose reason disappeared. Idempotent by the
    * unique (document, window, due_date) index: reruns, multiple workers,
-   * and restarts insert nothing new.
+   * and restarts insert nothing new. A reason that comes back, such as a
+   * reopened task, revives its invalidated record.
    */
   async scanDeadlines(todayOverride?: string): Promise<{ armed: number; invalidated: number }> {
     const today = todayOverride ?? todayInTimezone(this.timeZone);
@@ -78,7 +79,9 @@ export class NotificationsService {
          WHERE d.due_date IS NOT NULL
            AND d.task_completed_at IS NULL
            AND ${where}
-         ON CONFLICT (document_id, "window", due_date) DO NOTHING`,
+         ON CONFLICT (document_id, "window", due_date) DO UPDATE
+           SET invalidated_at = NULL, read_at = NULL
+           WHERE notifications.invalidated_at IS NOT NULL`,
         [window, ...params],
       );
       armed += result.rowCount ?? 0;

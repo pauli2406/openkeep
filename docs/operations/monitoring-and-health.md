@@ -123,6 +123,11 @@ It currently includes operationally important data such as:
 - pending review counts by reason
 - stale embedding counts
 - queue depths
+- processing, parse, and embedding jobs by outcome, retries, and durations
+
+Processing runs in the worker, which has no HTTP endpoint. It adds its numbers to a stored
+total every 10 seconds, so they appear here with that delay and survive worker restarts. The
+API's own counters, such as semantic queries, start at zero when the API restarts.
 
 ## Structured Logging
 

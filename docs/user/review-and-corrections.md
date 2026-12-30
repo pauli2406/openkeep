@@ -131,6 +131,8 @@ This means:
 - your correction is preserved
 - reprocessing does not overwrite the locked field automatically
 
+Setting tags or the document type for several documents at once locks them in the same way.
+
 Before you save, the save bar tells you which fields the save will lock.
 
 The rail shows how many fields are currently locked, and every locked field

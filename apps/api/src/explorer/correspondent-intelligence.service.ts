@@ -15,11 +15,10 @@ import {
   CORRESPONDENT_SUMMARY_QUEUE,
 } from "../processing/constants";
 import { BossService } from "../processing/boss.service";
-import { LlmService, type LlmProviderId } from "../processing/llm.service";
+import { LlmService } from "../processing/llm.service";
 import { CategoryAssignmentService } from "../taxonomies/category-assignment.service";
 
 const ENQUEUE_COOLDOWN_MS = 5 * 60_000;
-const PROVIDER_ORDER: LlmProviderId[] = ["mistral", "gemini", "openai"];
 
 type CorrespondentDocumentRow = {
   id: string;
@@ -194,25 +193,22 @@ export class CorrespondentIntelligenceService {
     seed: CorrespondentIntelligence,
     categoryVocabulary: string[] = [],
   ): Promise<CorrespondentIntelligence | null> {
-    const completion = await this.llmService.completeWithFallback(
-      {
-        jsonMode: true,
-        temperature: 0.15,
-        maxTokens: 1600,
-        messages: [
-          {
-            role: "system",
-            content:
-              "You produce structured correspondent intelligence for a personal document archive. Stay grounded in the provided facts only. Return valid JSON with the requested shape. Prefer concise, factual language.",
-          },
-          {
-            role: "user",
-            content: buildIntelligencePrompt(correspondentName, docs, seed, categoryVocabulary),
-          },
-        ],
-      },
-      PROVIDER_ORDER,
-    );
+    const completion = await this.llmService.completeWithFallback({
+      jsonMode: true,
+      temperature: 0.15,
+      maxTokens: 1600,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You produce structured correspondent intelligence for a personal document archive. Stay grounded in the provided facts only. Return valid JSON with the requested shape. Prefer concise, factual language.",
+        },
+        {
+          role: "user",
+          content: buildIntelligencePrompt(correspondentName, docs, seed, categoryVocabulary),
+        },
+      ],
+    });
 
     if (!completion.text) {
       return null;

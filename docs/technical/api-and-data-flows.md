@@ -107,7 +107,12 @@ Important behavior:
 - the bulk endpoints add/remove one tag or set/clear the document type on up
   to 200 ids in one request, with partial-failure semantics: unknown ids are
   reported while the rest applies, and every touched document gets its own
-  audit entry
+  audit entry. They lock the tags or the type like a single edit does
+- dates in `PATCH /api/documents/:id` are stored as `YYYY-MM-DD`; a value that
+  is not a readable date is answered with `400`
+- merging or deleting a tag, correspondent, or document type updates the locked
+  ids in `metadata.manual`, which no foreign key covers
+- merging a correspondent turns its name and aliases into aliases of the target
 - list, facets, and timeline accept `categoryIds` and an `uncategorized`
   flag; both resolve through the correspondent's category assignment
 
@@ -123,6 +128,10 @@ Relevant endpoints:
 Current model:
 
 - semantic search returns document-centric results with matched chunks
+- the text filter of the document list and the keyword part of the semantic search
+  compare word stems in the language of the document, so "Rechnungen" finds
+  "Rechnung"; words such as "die" or "the" are ignored. They read the generated,
+  indexed column `documents.search_vector`
 - archive-wide answer endpoints first pass through a search orchestrator
 - routed answers can be:
   - `semantic`: retrieval-backed answer with citations
@@ -228,7 +237,8 @@ Relevant endpoints:
 An hourly pg-boss job (`deadline.scan`) arms one record per document + window
 (`upcoming`/`due`/`overdue`) + due date; the unique index makes reruns and
 concurrent workers no-ops. Completing a task or moving the date invalidates
-pending undelivered records; delivered records are history and stay. "Today"
+pending undelivered records; delivered records are history and stay. Reopening
+the task or restoring the date revives them. "Today"
 is computed in `ARCHIVE_TIMEZONE`, never UTC midnight. Delivery is claim-once
 per channel: `:id/delivered` returns `delivered: true` only for the call that
 actually set the timestamp, which is what makes the desktop relay and the
@@ -246,7 +256,9 @@ A scheduled pg-boss job (`email.ingest`) polls the IMAP mailbox and hands
 supported attachments to the regular upload path (checksum dedup, review
 routing, audit, `source: "email"`). Idempotency is a ledger: every message is
 recorded once by RFC 5322 Message-ID with its outcome; `\Seen` flags are a
-filter, not the truth. The guard enforces the sender allowlist and decides by
+filter, not the truth. A message that fails halfway is retried on the next
+poll. The id of each document is derived from the message and the attachment,
+so the retry only adds what is missing. The guard enforces the sender allowlist and decides by
 magic bytes, not the declared Content-Type — a renamed executable is rejected
 with a reason in the capped rejection log. Imported documents carry
 `metadata.email` provenance (sender, received date, subject).

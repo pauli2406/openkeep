@@ -291,18 +291,11 @@ export class TaxesService {
         usedNames.add(entryName);
 
         const storageKey = row.searchable_pdf_storage_key ?? row.storage_key;
-        let stream: NodeJS.ReadableStream | null = null;
-        try {
-          stream = (await this.storageService.getObjectStream(
-            storageKey,
-          )) as NodeJS.ReadableStream | null;
-        } catch {
-          stream = null;
-        }
+        const stream = await this.storageService.openObject(storageKey);
 
         const status = stream ? "exported" : "missing-file";
         if (stream) {
-          archive.append(stream as never, { name: entryName });
+          archive.append(stream, { name: entryName });
           // Wait until the archive has consumed this entry before fetching
           // the next object, so storage streams never idle in a long queue.
           await new Promise<void>((resolveEntry, rejectEntry) => {
