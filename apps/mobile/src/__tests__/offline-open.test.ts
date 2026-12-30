@@ -105,6 +105,26 @@ describe("opening the encrypted file", () => {
     expect(openDatabase).toHaveBeenCalledTimes(2);
   });
 
+  it("does not touch the file while the keystore cannot answer", async () => {
+    const openDatabase = jest.fn();
+
+    await expect(
+      openEncryptedDatabase({
+        scope: "user--archive",
+        store: {
+          ...store,
+          getItemAsync: async () => {
+            throw new Error("User interaction is not allowed.");
+          },
+        },
+        randomBytes: (count) => new Uint8Array(count).fill(7),
+        openDatabase,
+      }),
+    ).rejects.toThrow("User interaction is not allowed.");
+
+    expect(openDatabase).not.toHaveBeenCalled();
+  });
+
   it("keeps the file on any other failure", async () => {
     const locked = handle("database is locked");
     const { result } = open(locked);

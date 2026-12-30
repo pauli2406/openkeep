@@ -133,20 +133,18 @@ describe("without a keystore", () => {
 });
 
 describe("when the previous key is gone", () => {
-  it("reports a recreation, so the unreadable copy can be discarded", async () => {
-    // A keystore reset or a backup restored onto another device: the ciphertext
-    // that key sealed is unrecoverable, so the caller starts empty rather than
-    // reopening a database it can never read.
-    const { store } = createKeyStore({ failRead: true });
-
-    const result = await loadOrCreateCacheKey({
-      scope: "user--archive",
-      store,
-      randomBytes: fixedBytes,
+  it("keeps a key the keystore cannot hand out right now", async () => {
+    const stored = "cd".repeat(CACHE_KEY_BYTES);
+    const { store, entries } = createKeyStore({
+      entries: { "openkeep.cache-key.user--archive": stored },
+      failRead: true,
     });
 
-    expect(result.recreated).toBe(true);
-    expect(result.key).toHaveLength(CACHE_KEY_BYTES * 2);
+    await expect(
+      loadOrCreateCacheKey({ scope: "user--archive", store, randomBytes: fixedBytes }),
+    ).rejects.toThrow("cannot read");
+
+    expect([...entries.values()]).toEqual([stored]);
   });
 
   it("replaces a stored value that is not a key", async () => {

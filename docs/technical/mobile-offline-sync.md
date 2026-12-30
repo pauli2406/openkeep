@@ -34,15 +34,15 @@ The key is 256 random bits per scope, held in `expo-secure-store` — the keysto
 the app already used for tokens. Without a keystore there is no key, and without
 a key there is no cache: reads answer empty and writes refuse for the session.
 Falling back to plaintext would turn a missing keystore into a silent downgrade,
-which is the one outcome this must not have. If a key existed and cannot be read
+which is the one outcome this must not have. If the key is gone
 — a keystore reset, a backup restored onto another device — the database it sealed
 is unrecoverable ciphertext, so it is deleted and the copy starts empty rather
-than reopening a file that can never be read. The same happens when the keystore
-is silently empty and a new key meets an old file: the first statement after
-opening tests the key, and `file is not a database` counts as a lost key.
+than reopening a file that can never be read. The keystore reports a lost key as an
+empty entry, so this shows when a new key meets an old file: the first statement
+after opening tests the key, and `file is not a database` counts as a lost key.
 
-Any other failure to open — a locked file, a full disk, a migration that failed —
-deletes nothing. Reads answer empty, `Available offline` shows the reason, deleting
+Any other failure to open — a keystore that cannot answer yet, a locked file, a full
+disk, a migration that failed — deletes nothing and keeps the key. Reads answer empty, `Available offline` shows the reason, deleting
 the copy reports the failure, and the next read or write tries to open it again.
 
 Document bytes live in the database as 512 KiB chunks rather than as files, so one
@@ -91,7 +91,8 @@ to cache if it is false.
 **Viewing a document decrypts it briefly.** `react-native-pdf` and the OS file
 viewer take a path, not a buffer, so the bytes are written to the cache directory
 while a document is open and deleted when it closes. `useCachedFile` ties that copy
-to the screen showing it, for the detail screen and the review reader alike, and
+to the screens showing it, for the detail screen and the review reader alike: the
+last one to close deletes it, a file that arrives after that is not written, and
 the path is never reused by a later visit. A launch after a crash sweeps
 whatever was left behind. That copy is plaintext for as long as the viewer is
 open, which is stated here rather than implied away.
