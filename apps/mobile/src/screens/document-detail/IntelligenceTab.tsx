@@ -24,6 +24,27 @@ import {
   formatReasonCode,
 } from "./shared";
 
+/**
+ * A summary generated on request is newer than the pipeline's: processing the
+ * document again rebuilds the metadata and drops it.
+ */
+export function storedSummary(document: ArchiveDocument) {
+  const { metadata } = document;
+  const processed = metadata?.intelligence?.summary;
+  if (metadata?.summary && (metadata.summaryGeneratedAt || !processed?.value)) {
+    return {
+      text: metadata.summary,
+      provider: metadata.summaryProvider ?? null,
+      model: metadata.summaryModel ?? null,
+    };
+  }
+  return {
+    text: processed?.value ?? null,
+    provider: processed?.provider ?? null,
+    model: processed?.model ?? null,
+  };
+}
+
 /** What the agents made of the document, card by card. Reads from the cached copy too. */
 export function IntelligenceTab({
   document,
@@ -81,6 +102,7 @@ export function IntelligenceTab({
   const hasDuplicateSignals = Object.keys(duplicateSignals).length > 0;
   const durations = Object.entries(intelligence.pipeline?.durationsMs ?? {});
   const taggedValues = intelligence.tagging?.tags ?? [];
+  const shownSummary = storedSummary(document);
 
   return (
     <View style={styles.tab}>
@@ -89,9 +111,9 @@ export function IntelligenceTab({
       <SummaryCard
         documentId={document.id}
         summary={summary}
-        initialSummary={intelligence.summary?.value ?? document.metadata?.summary ?? null}
-        initialProvider={intelligence.summary?.provider ?? null}
-        initialModel={intelligence.summary?.model ?? null}
+        initialSummary={shownSummary.text}
+        initialProvider={shownSummary.provider}
+        initialModel={shownSummary.model}
         offlineReadOnly={offlineReadOnly}
       />
 

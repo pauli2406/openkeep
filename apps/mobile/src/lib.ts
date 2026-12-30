@@ -222,6 +222,10 @@ export type DocumentMetadata = {
   email?: { from?: string; subject?: string | null; receivedAt?: string | null };
   // Legacy/simple fields (kept for backward compatibility)
   summary?: string;
+  /** Set when the summary was generated on request, after the last processing run. */
+  summaryGeneratedAt?: string;
+  summaryProvider?: string | null;
+  summaryModel?: string | null;
 };
 
 // ---------------------------------------------------------------------------
