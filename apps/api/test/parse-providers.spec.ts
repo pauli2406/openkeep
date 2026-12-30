@@ -97,6 +97,7 @@ describe("Parse provider mappers", () => {
                 text: "Tarifübersicht",
                 blocks: [
                   { blockId: "2", ...paragraph("Gültig ab Januar.") },
+                  { blockId: "6", imageBlock: { mimeType: "image/png", imageText: "Muster Tarife" } },
                   {
                     blockId: "3",
                     pageSpan: { pageStart: 2, pageEnd: 2 },
@@ -138,6 +139,7 @@ describe("Parse provider mappers", () => {
     expect(result.text.split("\n")).toEqual([
       "Tarifübersicht",
       "Gültig ab Januar.",
+      "Muster Tarife",
       "Leistungen",
       "Beratung",
       "Wartung",
@@ -146,7 +148,7 @@ describe("Parse provider mappers", () => {
       "| Basis | 9,90 EUR |",
     ]);
     expect(result.pages.map((page) => page.lines.map((line) => line.text))).toEqual([
-      ["Tarifübersicht", "Gültig ab Januar."],
+      ["Tarifübersicht", "Gültig ab Januar.", "Muster Tarife"],
       ["Leistungen", "Beratung", "Wartung", "Preise", "| Tarif | Preis |", "| Basis | 9,90 EUR |"],
     ]);
     expect(result.pages[1]!.blocks.map(({ role, lineIndices }) => ({ role, lineIndices }))).toEqual([

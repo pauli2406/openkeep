@@ -105,6 +105,13 @@ const flattenLayoutBlocks = (blocks: any[] | undefined, parentPage = 1): LayoutE
       );
     }
 
+    if (block.imageBlock) {
+      const { imageText } = block.imageBlock;
+      return imageText
+        ? [{ page, blockId, type: "image", role: "paragraph", lines: [imageText] }]
+        : [];
+    }
+
     const { text, type = null, blocks: children } = block.textBlock ?? {};
     return [
       ...(text
