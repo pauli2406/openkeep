@@ -52,6 +52,7 @@ jest.mock("expo-file-system/legacy", () => ({
   EncodingType: { Base64: "base64", UTF8: "utf8" },
   getInfoAsync: jest.fn(async () => ({ exists: false })),
   makeDirectoryAsync: jest.fn(async () => undefined),
+  readDirectoryAsync: jest.fn(async () => []),
   readAsStringAsync: jest.fn(async () => ""),
   writeAsStringAsync: jest.fn(async () => undefined),
   deleteAsync: jest.fn(async () => undefined),
