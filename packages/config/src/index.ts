@@ -137,8 +137,9 @@ export const AppEnvSchema = z.object({
   MISTRAL_EMBEDDING_MODEL: EmptyStringToUndefined(z.string().optional()),
   OCR_LANGUAGES: z.string().default("deu+eng"),
   PARSE_PROVIDER_TIMEOUT_SECONDS: NumberFromEnv.default(120),
-  PARSE_PROVIDER_MAX_PAGES: NumberFromEnv.default(300),
-  PARSE_PROVIDER_MAX_BYTES: NumberFromEnv.default(52_428_800),
+  // Unset means the documented limit of the parse provider in use.
+  PARSE_PROVIDER_MAX_PAGES: EmptyStringToUndefined(NumberFromEnv.optional()),
+  PARSE_PROVIDER_MAX_BYTES: EmptyStringToUndefined(NumberFromEnv.optional()),
   REVIEW_CONFIDENCE_THRESHOLD: DecimalFromEnv.default(0.65),
   ANSWER_MIN_CHUNK_SCORE: DecimalFromEnv.default(0.4),
   OCR_EMPTY_TEXT_THRESHOLD: NumberFromEnv.default(20),

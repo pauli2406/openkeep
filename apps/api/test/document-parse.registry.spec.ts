@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "fs/promises";
+import { mkdtemp, rm, truncate, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -19,6 +19,8 @@ const createRegistry = (config: Record<string, unknown> = {}) => {
   });
   const local = provider("local-ocr");
   const mistral = provider("mistral-ocr");
+  const azure = provider("azure-ai-document-intelligence");
+  const google = provider("google-document-ai-enterprise-ocr");
   const values: Record<string, unknown> = {
     ACTIVE_PARSE_PROVIDER: "mistral-ocr",
     PARSE_PROVIDER_MAX_PAGES: 10,
@@ -28,13 +30,13 @@ const createRegistry = (config: Record<string, unknown> = {}) => {
   const registry = new DocumentParseProviderRegistry(
     { get: (key: string) => values[key] } as never,
     local as never,
-    provider("google-document-ai-enterprise-ocr") as never,
+    google as never,
     provider("google-document-ai-gemini-layout-parser") as never,
     provider("amazon-textract") as never,
-    provider("azure-ai-document-intelligence") as never,
+    azure as never,
     mistral as never,
   );
-  return { registry, local, mistral };
+  return { registry, local, mistral, azure, google };
 };
 
 describe("DocumentParseProviderRegistry limits", () => {
@@ -93,6 +95,44 @@ describe("DocumentParseProviderRegistry limits", () => {
     expect(result.fallbackUsed).toBe(true);
     expect(local.parse).toHaveBeenCalledOnce();
     expect(mistral.parse).not.toHaveBeenCalled();
+  });
+
+  describe("without configured limits", () => {
+    const unset = { PARSE_PROVIDER_MAX_PAGES: undefined, PARSE_PROVIDER_MAX_BYTES: undefined };
+
+    it.each([
+      ["mistral", "mistral-ocr", 1000],
+      ["azure", "azure-ai-document-intelligence", 2000],
+      ["google", "google-document-ai-enterprise-ocr", 30],
+    ] as const)("applies the page limit of %s", async (name, id, maxPages) => {
+      const created = createRegistry({ ...unset, ACTIVE_PARSE_PROVIDER: id });
+
+      setPageCount(maxPages);
+      await created.registry.parseWithConfiguredProvider(input("small.pdf"));
+      setPageCount(maxPages + 1);
+      await expect(
+        created.registry.parseWithConfiguredProvider(input("small.pdf")),
+      ).rejects.toThrow(`more than the ${maxPages} `);
+
+      expect(created[name].parse).toHaveBeenCalledOnce();
+    });
+
+    it("applies the size limit of the provider", async () => {
+      await writeFile(join(folder, "huge.pdf"), "");
+      await truncate(join(folder, "huge.pdf"), 50 * 1024 * 1024 + 1);
+      const mistral = createRegistry(unset);
+      const azure = createRegistry({
+        ...unset,
+        ACTIVE_PARSE_PROVIDER: "azure-ai-document-intelligence",
+      });
+
+      await expect(
+        mistral.registry.parseWithConfiguredProvider(input("huge.pdf")),
+      ).rejects.toThrow(/PARSE_PROVIDER_MAX_BYTES/);
+      await azure.registry.parseWithConfiguredProvider(input("huge.pdf"));
+
+      expect(azure.azure.parse).toHaveBeenCalledOnce();
+    });
   });
 
   it("still sends a PDF whose pages cannot be counted", async () => {

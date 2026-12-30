@@ -112,12 +112,24 @@ Fallback provider behavior:
 - `PARSE_PROVIDER_MAX_PAGES`
 - `PARSE_PROVIDER_MAX_BYTES`
 
-`PARSE_PROVIDER_MAX_PAGES` (default `300`) and `PARSE_PROVIDER_MAX_BYTES` (default
-`52428800`, 50 MiB) limit what is sent to a cloud parse provider. A larger document goes to
-`FALLBACK_PARSE_PROVIDER`; without a fallback its processing fails with a message that names
-the limit. `local-ocr` has no such limit. Pages are counted with `pdfinfo` (Poppler), which the
-worker image contains. Note that `MAX_UPLOAD_BYTES` allows larger files than the cloud limit by
-default.
+`PARSE_PROVIDER_MAX_PAGES` and `PARSE_PROVIDER_MAX_BYTES` limit what is sent to a cloud parse
+provider, for example to cap the cost of a single document. Unset or empty, the provider's own
+limit applies:
+
+| Provider | Pages | File size |
+| --- | --- | --- |
+| `mistral-ocr` | 1000 | 50 MiB |
+| `azure-ai-document-intelligence` | 2000 | 500 MiB |
+| `google-document-ai-enterprise-ocr`, `google-document-ai-gemini-layout-parser` | 30 | 40 MiB |
+| `amazon-textract` | 1 | 10 MiB |
+
+A larger document goes to `FALLBACK_PARSE_PROVIDER`; without a fallback its processing fails
+with a message that names the limit. `local-ocr` has no such limit. Pages are counted with
+`pdfinfo` (Poppler), which the worker image contains. Note that `MAX_UPLOAD_BYTES` allows larger
+files than most of these limits by default.
+
+Earlier releases ignored both variables, and their `.env.example` set them to `300` and
+`52428800`. Remove these values from an existing `.env` to keep processing longer documents.
 
 ## Review and Retry Thresholds
 
