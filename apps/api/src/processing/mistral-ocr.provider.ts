@@ -11,6 +11,7 @@ import { AppConfigService } from "../common/config/app-config.service";
 import { DOCUMENT_TYPE_DEFINITIONS } from "./document-intelligence.registry";
 import { fetchWithTimeout } from "./http.util";
 import {
+  escapeMarkdownTableCell,
   isMarkdownTableRow,
   isMarkdownTableSeparatorRow,
   splitMarkdownTableRow,
@@ -59,12 +60,14 @@ export const mapMistralOcrResponse = (
 
   const pages = response.pages.map((page, arrayIndex) => {
     const pageNumber = (typeof page.index === "number" ? page.index : arrayIndex) + 1;
+    let markdown = page.markdown;
 
     for (const table of page.tables ?? []) {
       // With MISTRAL_OCR_TABLE_FORMAT=html the payload only carries `html`, so
       // reading markdown alone would silently drop those tables entirely.
-      const markdownTable = table.markdown ?? table.content ?? null;
-      const htmlTable = table.html ?? null;
+      const contentIsHtml = table.format === "html";
+      const markdownTable = table.markdown ?? (contentIsHtml ? null : table.content) ?? null;
+      const htmlTable = table.html ?? (contentIsHtml ? table.content : null) ?? null;
       const parsed = markdownTable
         ? parseMarkdownTable(markdownTable)
         : htmlTable
@@ -83,9 +86,15 @@ export const mapMistralOcrResponse = (
           },
         });
       }
+      if (table.id) {
+        // Mistral leaves only a link to a separate table on the page. The rows take its
+        // place: the full text is what extraction and search read.
+        const rows = markdownTable ?? renderMarkdownTable(parsed);
+        markdown = markdown.replace(`[${table.id}](${table.id})`, () => `\n\n${rows}\n\n`);
+      }
     }
 
-    const lines = page.markdown
+    const lines = markdown
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean)
@@ -101,7 +110,7 @@ export const mapMistralOcrResponse = (
 
     const blocks = mapPageBlocks(page, pageNumber);
 
-    keyValues.push(...deriveKeyValuesFromMarkdown(page.markdown, pageNumber));
+    keyValues.push(...deriveKeyValuesFromMarkdown(markdown, pageNumber));
 
     const pageConfidence = readPageConfidence(page);
     if (pageConfidence !== null) {
@@ -125,7 +134,7 @@ export const mapMistralOcrResponse = (
       blocks: blocks.some((block) => block.role === "heading")
         ? blocks
         : [...blocks, ...buildHeadingBlocks(lines, blocks.length)],
-      markdown: page.markdown,
+      markdown,
     };
   });
 
@@ -556,6 +565,15 @@ export const parseMarkdownTable = (
   }
 
   return cells;
+};
+
+/** Writes normalized cells (an HTML table) as pipe rows, the form the page text uses. */
+const renderMarkdownTable = (cells: ParsedDocumentTable["cells"]): string => {
+  const rows = new Map<number, string[]>();
+  for (const cell of cells) {
+    rows.set(cell.row, [...(rows.get(cell.row) ?? []), escapeMarkdownTableCell(cell.text)]);
+  }
+  return [...rows.values()].map((row) => `| ${row.join(" | ")} |`).join("\n");
 };
 
 /**

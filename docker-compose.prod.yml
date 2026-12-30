@@ -35,7 +35,7 @@ x-app-env: &app-env
   # Deprecated OCR-only override. Intentionally NOT set here: passing an empty
   # string fails URL validation on older images. Leave it unset so OCR falls back
   # to MISTRAL_API_BASE_URL; only add it (with a real URL) for a split OCR gateway.
-  MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-large-latest}
+  MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-large-2512}
   MISTRAL_OCR_MODEL: ${MISTRAL_OCR_MODEL:-mistral-ocr-latest}
   # OCR request options (see docs/operations/configuration-reference.md).
   MISTRAL_OCR_INCLUDE_BLOCKS: ${MISTRAL_OCR_INCLUDE_BLOCKS:-true}

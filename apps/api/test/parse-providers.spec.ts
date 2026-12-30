@@ -509,6 +509,30 @@ describe("Parse provider mappers", () => {
     expect(cells[3]).toMatchObject({ row: 2, column: 2, text: "89,00 EUR", kind: "body" });
   });
 
+  it.each([
+    ["markdown", "tbl-0.md", "| Position | Betrag |\n|---|---|\n| Rate | 1.234,56 EUR |"],
+    [
+      "html",
+      "tbl-0.html",
+      "<table><tr><th>Position</th><th>Betrag</th></tr><tr><td>Rate</td><td>1.234,56&nbsp;EUR</td></tr></table>",
+    ],
+  ])("puts a separate %s table where the Mistral page links to it", (format, id, content) => {
+    const result = mapMistralOcrResponse({
+      pages: [
+        {
+          index: 0,
+          markdown: `# Rechnung\n\n[${id}](${id})\n\nVielen Dank.`,
+          tables: [{ id, content, format }],
+        },
+      ],
+    });
+
+    expect(result.text).toMatch(/# Rechnung\s+\| Position \| Betrag \|[\s\S]*\| Rate \| 1\.234,56 EUR \|\s+Vielen Dank\./);
+    expect(result.text).not.toContain("tbl-0");
+    expect(result.pages[0]!.lines.map((line) => line.text)).toContain("| Rate | 1.234,56 EUR |");
+    expect(result.tables[0]!.cells[3]).toMatchObject({ row: 2, column: 2, text: "1.234,56 EUR" });
+  });
+
   it("derives keyValues from Mistral markdown so deterministic extractors keep working", () => {
     const result = mapMistralOcrResponse({
       pages: [

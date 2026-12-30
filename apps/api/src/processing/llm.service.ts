@@ -541,9 +541,21 @@ export class LlmService {
     }
 
     const result = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+      choices?: Array<{
+        finish_reason?: string | null;
+        message?: { content?: string | Array<{ text?: string }> };
+      }>;
     };
-    return this.extractChatCompletionText(result.choices?.[0]?.message?.content);
+    const choice = result.choices?.[0];
+    const text = this.extractChatCompletionText(choice?.message?.content);
+    if (!text?.trim()) {
+      // A reasoning model can use up the whole token limit before it answers.
+      this.logger.warn(
+        `Mistral model ${config.model} returned no answer (finish_reason: ${choice?.finish_reason ?? "none"})`,
+      );
+      return null;
+    }
+    return text;
   }
 
   private async *streamOpenAi(
