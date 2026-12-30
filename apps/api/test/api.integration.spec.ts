@@ -1264,6 +1264,30 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(links).toEqual([{ tagId: tag!.id }]);
     });
 
+    it("keeps a title and an amount corrected during the run", async () => {
+      const documentId = await upload("Muster Papier GmbH");
+      const extractor = app.get<MetadataExtractor>(METADATA_EXTRACTOR);
+      const extract = extractor.extract.bind(extractor);
+      const spy = vi.spyOn(extractor, "extract").mockImplementation(async (input) => {
+        const response = await request(app.getHttpServer())
+          .patch(`/api/documents/${documentId}`)
+          .set("Authorization", `Bearer ${accessToken}`)
+          .send({ title: "Druckerpapier", amount: 77.7 });
+        expect(response.status).toBe(200);
+        return extract(input);
+      });
+
+      try {
+        await process(documentId);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const document = await load(documentId);
+      expect(document.title).toBe("Druckerpapier");
+      expect(document.amount).toBe("77.70");
+    });
+
     it("keeps the email a document came from, also when it is recorded during the run", async () => {
       const documentId = await upload("Muster Druck GmbH");
       const email = { from: "billing@vendor.example", subject: "Rechnung", receivedAt: null };

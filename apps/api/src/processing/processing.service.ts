@@ -260,7 +260,7 @@ export class ProcessingService {
       const mergedArchiveFields = await this.databaseService.db.transaction(async (tx) => {
         // Read again: corrections and email details may have arrived since the start.
         const [current] = await tx
-          .select({ metadata: documents.metadata })
+          .select({ title: documents.title, metadata: documents.metadata })
           .from(documents)
           .where(eq(documents.id, payload.documentId))
           .for("update");
@@ -341,7 +341,10 @@ export class ProcessingService {
         await tx
           .update(documents)
           .set({
-            title: metadata.title?.trim() || record.title,
+            title:
+              current.title === record.title
+                ? metadata.title?.trim() || record.title
+                : current.title,
             status: "ready",
             language: metadata.language,
             fullText: parsed.text,

@@ -310,6 +310,9 @@ describe("CorrespondentResolutionService", () => {
     "24 Stunden Pflege Muster GmbH",
     "Privatärztliche Verrechnungsstelle Musterland",
     "Gesamtverband Muster e.V.",
+    "Gesamtschule Musterstadt",
+    "Raiffeisen Service eG",
+    "Muster Service SE",
     "Muster GmbH & Co. KG",
   ])("accepts the company name %j", (name) => {
     expect((createService() as any).blockedReasonForCandidate(name)).toBeNull();
@@ -322,6 +325,7 @@ describe("CorrespondentResolutionService", () => {
     ["Hauptstr. 12, Muster GmbH", "address_or_contact"],
     ["Muster GmbH, Musterweg 5, 12345 Musterstadt", "address_or_contact"],
     ["Am Markt 12a", "address_or_contact"],
+    ["Am Markt 12B", "address_or_contact"],
     ["12 Main Street", "address_or_contact"],
     ["Seite 1 von 2", "address_or_contact"],
     ["Tel. 0123 456", "address_or_contact"],
@@ -330,6 +334,8 @@ describe("CorrespondentResolutionService", () => {
     ["Rechnung Muster GmbH", "document_metadata"],
     ["Invoice Date", "document_metadata"],
     ["Gesamtbetrag", "document_metadata"],
+    ["Gesamtpreis", "document_metadata"],
+    ["Gesamtkosten netto", "document_metadata"],
     ["IBAN", "document_metadata"],
   ])("still blocks %j", (line, reason) => {
     expect((createService() as any).blockedReasonForCandidate(line)).toBe(reason);

@@ -73,7 +73,7 @@ interface PersistAliasInput {
 }
 
 const LEGAL_FORM_AT_END =
-  /(?:\b(?:g?mbh|ag|kg|kgaa|ohg|gbr|llc|plc|limited)|\b(?:ltd|inc)\.?|\be\.\s?v\.|\(haftungsbeschränkt\))$/i;
+  /(?:\b(?:g?mbh|ag|eg|se|ug|kg|kgaa|ohg|gbr|llc|plc|limited)|\b(?:ltd|inc)\.?|\be\.\s?v\.|\(haftungsbeschränkt\))$/i;
 
 @Injectable()
 export class CorrespondentResolutionService {
@@ -409,25 +409,24 @@ export class CorrespondentResolutionService {
       return 0;
     }
 
-    const rows = await this.databaseService.db
-      .select({
-        id: documents.id,
-        metadata: documents.metadata,
-      })
-      .from(documents)
-      .where(
-        and(
-          isNull(documents.correspondentId),
-          sql`coalesce(${documents.metadata} -> 'correspondentExtraction' ->> 'rawNameNormalized', '') = ${normalizedAlias}`,
-          sql`NOT (coalesce(${documents.metadata} -> 'manual' -> 'lockedFields', '[]'::jsonb) ? 'correspondentId')`,
-        ),
-      );
+    return this.databaseService.db.transaction(async (tx) => {
+      // Locked, so that a correction arriving now is neither missed nor overwritten.
+      const rows = await tx
+        .select({
+          id: documents.id,
+          metadata: documents.metadata,
+        })
+        .from(documents)
+        .where(
+          and(
+            isNull(documents.correspondentId),
+            sql`coalesce(${documents.metadata} -> 'correspondentExtraction' ->> 'rawNameNormalized', '') = ${normalizedAlias}`,
+            sql`NOT (coalesce(${documents.metadata} -> 'manual' -> 'lockedFields', '[]'::jsonb) ? 'correspondentId')`,
+          ),
+        )
+        .orderBy(documents.id)
+        .for("update");
 
-    if (rows.length === 0) {
-      return 0;
-    }
-
-    await this.databaseService.db.transaction(async (tx) => {
       for (const row of rows) {
         const nextMetadata = this.withResolvedMetadata(
           row.metadata ?? {},
@@ -444,9 +443,9 @@ export class CorrespondentResolutionService {
           })
           .where(eq(documents.id, row.id));
       }
-    });
 
-    return rows.length;
+      return rows.length;
+    });
   }
 
   private buildResolvedResult(input: {
@@ -586,7 +585,7 @@ export class CorrespondentResolutionService {
 
     if (
       DOCUMENT_LABEL.test(value) ||
-      /kundennummer|summe|gesamt(?![a-zäöüß])|\biban|\bbic\b/i.test(value)
+      /kundennummer|summe|gesamt(?!verb[aä]nd|verein|schule|hafen)|\biban|\bbic\b/i.test(value)
     ) {
       return "document_metadata";
     }
@@ -622,6 +621,7 @@ export class CorrespondentResolutionService {
       /\b(?:tel|telefon|fax|mobil|hotline|service)\b/i.test(value) ||
       /\b(?:straße|strasse|str\.|weg|allee|platz|gasse|burgplatz|hausnummer)\b/i.test(value) ||
       /(?:^|[,:;|·–-]\s*)(?:germany|deutschland)$/i.test(value) ||
+      /[a-zäöüß.]\s\d{1,4}[A-Z]$/.test(value) ||
       // A house number, but not "3M" or "1&1 Telecom".
       /(?<!&\s?)\b\d{1,4}(?:[a-z]\b|[a-z]?(?:\s*[-,]\s*|\s+)[A-Za-zÄÖÜäöüß])/.test(value)
     );
