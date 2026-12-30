@@ -558,7 +558,7 @@ export function createOfflineCacheStore({
      * searchable copy. Concurrent writes for one document collapse into the
      * first one.
      */
-    cacheFileStream(
+    async cacheFileStream(
       documentId: string,
       kind: OfflineCachedKind,
       body: ReadableStream<Uint8Array>,

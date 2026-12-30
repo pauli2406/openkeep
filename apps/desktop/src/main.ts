@@ -1064,11 +1064,15 @@ void app.whenReady().then(async () => {
   async function openArchive(profileId: string) {
     const state = await archiveSession.activate(profileId);
     if (state.status === "connected") {
+      // Otherwise the copy keeps answering for this archive, and the reconnect
+      // loop later switches back to the one that was open offline.
+      offlineSession = null;
       await createMainWindow(state.profile.id);
     } else if (
       state.status === "disconnected" &&
       state.reason === "invalid-credentials"
     ) {
+      offlineSession = null;
       await createMainWindow(null, { clearProfileId: profileId });
     } else {
       focusMainWindow();

@@ -119,6 +119,7 @@ export function createOfflineCaches({
     },
 
     async idle() {
+      await Promise.all(forgetting.values());
       for (const pending of opening.values()) {
         await (await pending)?.idle();
       }

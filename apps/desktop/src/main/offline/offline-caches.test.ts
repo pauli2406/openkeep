@@ -79,6 +79,20 @@ describe("offline caches", () => {
     expect(await fs.readdir(path.join(rootDirectory, PROFILE, "records"))).toEqual([]);
   });
 
+  it("is idle only once a running deletion is done", async () => {
+    const caches = createOfflineCaches({
+      rootDirectory,
+      credentialCipher: cipher,
+      reportError: vi.fn(),
+    });
+    await caches.storeFor(PROFILE);
+
+    void caches.forget(PROFILE);
+    await caches.idle();
+
+    expect(existsSync(path.join(rootDirectory, PROFILE))).toBe(false);
+  });
+
   it("opens a fresh copy only after a running deletion is done", async () => {
     const caches = createOfflineCaches({
       rootDirectory,
