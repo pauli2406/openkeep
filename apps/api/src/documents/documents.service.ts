@@ -140,9 +140,21 @@ interface DocumentRow {
  * the query. Otherwise "Rechnungen" does not find a document that says "Rechnung".
  */
 const LANGUAGE_REGCONFIG = `CASE d.language WHEN 'de' THEN 'german'::regconfig WHEN 'en' THEN 'english'::regconfig ELSE 'simple'::regconfig END`;
-const TEXT_VECTOR = `to_tsvector(${LANGUAGE_REGCONFIG}, coalesce(d.full_text, ''))`;
 const textQuery = (placeholder: string): string =>
   `websearch_to_tsquery(${LANGUAGE_REGCONFIG}, ${placeholder})`;
+
+/**
+ * Equals `d.search_vector @@ textQuery(...)`. An index only helps if the query does
+ * not depend on the row, hence one comparison per language.
+ */
+const textMatch = (placeholder: string): string => {
+  const matches = (regconfig: string) =>
+    `d.search_vector @@ websearch_to_tsquery('${regconfig}', ${placeholder})`;
+  const language = "coalesce(d.language, '')";
+  return `(${matches("german")} AND ${language} = 'de'
+    OR ${matches("english")} AND ${language} = 'en'
+    OR ${matches("simple")} AND ${language} NOT IN ('de', 'en'))`;
+};
 
 /** Where the original with this SHA-256 is stored. */
 export const contentKey = (checksum: string): string => `documents/${checksum}`;
@@ -302,10 +314,11 @@ export class DocumentsService {
     let baseWhere = whereSql;
     if (hasTextQuery) {
       params.push(request.query!.trim());
-      const query = textQuery(`$${params.length}`);
+      const placeholder = `$${params.length}`;
+      const query = textQuery(placeholder);
       snippetSql = `ts_headline(${LANGUAGE_REGCONFIG}, coalesce(d.full_text, ''), ${query}, 'MaxFragments=2, MaxWords=18, MinWords=5') AS snippet`;
-      rankSql = `ts_rank_cd(${TEXT_VECTOR}, ${query}) AS rank`;
-      baseWhere = `${whereSql} AND ${TEXT_VECTOR} @@ ${query}`;
+      rankSql = `ts_rank_cd(d.search_vector, ${query}) AS rank`;
+      baseWhere = `${whereSql} AND ${textMatch(placeholder)}`;
     }
 
     const normalizedFilters = {
@@ -1291,14 +1304,14 @@ export class DocumentsService {
     // for requests with a large pageSize.
     const keywordCandidateLimit = Math.max(KEYWORD_CANDIDATE_MIN_LIMIT, page * pageSize);
 
-    const keywordQuery = textQuery(`$${params.length + 1}`);
-    const keywordMatchSql = `${TEXT_VECTOR} @@ ${keywordQuery}`;
+    const keywordPlaceholder = `$${params.length + 1}`;
+    const keywordMatchSql = textMatch(keywordPlaceholder);
     const [keywordRows, keywordTotalRows] = await Promise.all([
       this.databaseService.pool.query<{
         id: string;
         rank: string;
       }>(
-        `SELECT d.id, ts_rank_cd(${TEXT_VECTOR}, ${keywordQuery}) AS rank
+        `SELECT d.id, ts_rank_cd(d.search_vector, ${textQuery(keywordPlaceholder)}) AS rank
          FROM documents d
          WHERE ${whereSql}
            AND ${keywordMatchSql}
@@ -1365,7 +1378,7 @@ export class DocumentsService {
         `SELECT COUNT(*)::text AS total
          FROM documents d
          WHERE d.id = ANY($1::uuid[])
-           AND NOT (${TEXT_VECTOR} @@ ${textQuery("$2")})`,
+           AND NOT ${textMatch("$2")}`,
         [vectorCandidateIds, queryText],
       );
       vectorOnlyTotal = Number(vectorOnlyRows.rows[0]?.total ?? 0);

@@ -128,6 +128,10 @@ Relevant endpoints:
 Current model:
 
 - semantic search returns document-centric results with matched chunks
+- the text filter of the document list and the keyword part of the semantic search
+  compare word stems in the language of the document, so "Rechnungen" finds
+  "Rechnung"; words such as "die" or "the" are ignored. They read the generated,
+  indexed column `documents.search_vector`
 - archive-wide answer endpoints first pass through a search orchestrator
 - routed answers can be:
   - `semantic`: retrieval-backed answer with citations

@@ -4906,6 +4906,57 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       expect(response.body.items[0].snippets[0]).toContain("<b>Rechnung</b>");
     });
 
+    it("filters by text in every language through the index", async () => {
+      const marker = `kraftwerk${randomUUID().slice(0, 8)}`;
+      const texts = [
+        ["de", `Ihre Rechnung ${marker}`],
+        ["en", `Your payment ${marker}`],
+        [null, `Votre facture ${marker}`],
+      ];
+      const ids: string[] = [];
+      for (const [language, text] of texts) {
+        const documentId = await uploadText(`${marker} ${language}`, `Letter ${randomUUID()}`);
+        await databaseService.pool.query(
+          `UPDATE documents SET language = $2, full_text = $3 WHERE id = $1`,
+          [documentId, language, text],
+        );
+        ids.push(documentId);
+      }
+
+      const query = vi.spyOn(databaseService.pool, "query");
+      const search = async (text: string) => {
+        const response = await authorized(
+          request(app.getHttpServer()).get("/api/search/documents"),
+        ).query({ query: text });
+        expect(response.status).toBe(200);
+        expect(response.body.total).toBe(response.body.items.length);
+        return response.body.items.map((item: { id: string }) => item.id).sort();
+      };
+      expect(await search(marker)).toEqual([...ids].sort());
+      const [countSql, countParams] = query.mock.calls.find(([sql]) =>
+        String(sql).startsWith("SELECT count(*)::int AS total FROM documents"),
+      ) as unknown as [string, unknown[]];
+      query.mockRestore();
+      expect(await search(`Rechnungen ${marker}`)).toEqual([ids[0]]);
+      expect(await search(`payments ${marker}`)).toEqual([ids[1]]);
+      expect(await search(`facture ${marker}`)).toEqual([ids[2]]);
+
+      const client = await databaseService.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL enable_seqscan = off");
+        // With this few rows, the index on the owner would look just as cheap.
+        const plan = await client.query(
+          `EXPLAIN ${countSql.replace("d.owner_user_id = $1", "$1::uuid IS NOT NULL")}`,
+          countParams,
+        );
+        expect(JSON.stringify(plan.rows)).toContain("documents_search_vector_idx");
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    });
+
     it("keeps bulk changes of tags and type when documents are reprocessed", async () => {
       const suffix = randomUUID().slice(0, 8);
       const added = await createTaxonomy("tags", `Added ${suffix}`);
