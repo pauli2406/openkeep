@@ -1,7 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { ReviewReason } from "@openkeep/types";
 
-import { findAmountValue, findAmountWithCurrency, findTotalAmount } from "./amount.util";
+import {
+  findAmountBesideCurrency,
+  findAmountValue,
+  findAmountWithCurrency,
+  findTotalAmount,
+} from "./amount.util";
 import type {
   MetadataExtractionInput,
   MetadataExtractionResult,
@@ -146,7 +151,7 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
         (line) =>
           line.length > 2 &&
           !DOCUMENT_LABEL.test(line) &&
-          !/\bdue\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
+          !/\b(?:over)?due\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
   }
@@ -215,8 +220,10 @@ export class DeterministicMetadataExtractor implements MetadataExtractor {
   ): { value: number; currency: string | null } | null {
     for (const field of input.parsed.keyValues) {
       if (/betrag|gesamt|summe|total|amount due|zu zahlen/i.test(field.key)) {
-        const value = normalizeAmountValue(field.value) ?? findAmountValue(field.value);
         const currency = normalizeCurrencyCode(field.value);
+        // Without a currency, "3.450 kWh" or "24 Monate" is no amount of money.
+        const amountText = findAmountBesideCurrency(field.value) ?? (currency ? field.value : "");
+        const value = normalizeAmountValue(field.value) ?? findAmountValue(amountText);
         if (value !== null) {
           return {
             value,

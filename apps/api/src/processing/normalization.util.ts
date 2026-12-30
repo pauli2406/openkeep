@@ -10,6 +10,7 @@ const currencyAliases: Record<string, string> = {
   "$": "USD",
   usd: "USD",
   us$: "USD",
+  usdollar: "USD",
   gbp: "GBP",
   "£": "GBP",
   chf: "CHF",
@@ -76,6 +77,11 @@ export const toUtcDateOnly = (year: number, month: number, day: number): Date | 
   return parsed;
 };
 
+// Only real month names: "Nr. 12 vom 15. März" must not be read as "12 vom 15".
+const MONTH_NAME = `(?:${Object.keys(monthMap)
+  .sort((left, right) => right.length - left.length)
+  .join("|")})(?![a-zäöüß])`;
+
 const toFullYear = (year: string): number =>
   year.length === 2 ? Number(`20${year}`) : Number(year);
 
@@ -107,8 +113,10 @@ const FULL_DATE_FORMATS: Array<{
   },
   {
     // "15. März 2024", "15th of January 2024", "15-Mar-24"
-    pattern:
-      /(?<!\d|\d[.,])(\d{1,2})(?:st|nd|rd|th|\.)?[-\s]*(?:of\s+)?([a-zäöüß]+)\.?[-\s]+(\d{4}|\d{2})(?!\d|[.,:]\d)/gi,
+    pattern: new RegExp(
+      String.raw`(?<!\d|\d[.,])(\d{1,2})(?:st|nd|rd|th|\.)?[-\s]*(?:of\s+)?(${MONTH_NAME})\.?[-\s]+(\d{4}|\d{2})(?!\d|[.,:]\d)`,
+      "gi",
+    ),
     read: ([, day, month, year]) => ({
       year: toFullYear(year!),
       month: monthMap[month!.toLowerCase()],
@@ -117,7 +125,10 @@ const FULL_DATE_FORMATS: Array<{
   },
   {
     // "January 15, 2024"; the comma is already gone.
-    pattern: /(?<![a-zäöüß])([a-zäöüß]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})(?!\d)/gi,
+    pattern: new RegExp(
+      String.raw`(?<![a-zäöüß])(${MONTH_NAME})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})(?!\d)`,
+      "gi",
+    ),
     read: ([, month, day, year]) => ({
       year: Number(year),
       month: monthMap[month!.toLowerCase()],
@@ -125,6 +136,10 @@ const FULL_DATE_FORMATS: Array<{
     }),
   },
 ];
+
+/** "30 Tage ab Rechnungsdatum 15.03.2024": the date starts a period, and the period's end is not written. */
+const PERIOD_BEFORE_DATE =
+  /\d\s*(?:tage?n?|wochen?|monate?n?|jahre?n?|days?|weeks?|months?|years?)\s+(?:ab|nach|seit|from|after)\s/i;
 
 /** The first date in a short text such as "Fällig am 15. März 2024". A month alone means its first day. */
 export const parseDateOnly = (raw: string | null | undefined): Date | null => {
@@ -139,6 +154,9 @@ export const parseDateOnly = (raw: string | null | undefined): Date | null => {
   )
     .filter(({ month, day }) => month && month <= 12 && day >= 1 && day <= 31)
     .sort((left, right) => left.index - right.index);
+  if (PERIOD_BEFORE_DATE.test(normalized.slice(0, firstFullDate?.index))) {
+    return null;
+  }
   if (firstFullDate) {
     return toUtcDateOnly(firstFullDate.year, firstFullDate.month!, firstFullDate.day);
   }

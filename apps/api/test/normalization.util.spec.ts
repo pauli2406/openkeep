@@ -27,7 +27,8 @@ describe("normalization.util", () => {
     ["3. Dez. 24", "2024-12-03"],
     ["15-Mar-2024", "2024-03-15"],
     ["Musterstadt, den 7. Mrz. 2024", "2024-03-07"],
-    ["12 Monate ab 1. Juli 2024", "2024-07-01"],
+    ["Bescheid Nr. 12 vom 15. März 2024", "2024-03-15"],
+    ["15.04.2024 (30 Tage ab Rechnungsdatum)", "2024-04-15"],
     ["March 15, 2024", "2024-03-15"],
     ["Due March 15, 2024", "2024-03-15"],
     ["Jan. 5th 2024", "2024-01-05"],
@@ -53,6 +54,15 @@ describe("normalization.util", () => {
       expect(parseDateOnly(raw)).toBeNull();
     },
   );
+
+  it.each([
+    "12 Monate ab 1. Juli 2024",
+    "14 Tage nach 01.02.2025",
+    "innerhalb von 30 Tagen ab Rechnungsdatum 01.02.2025",
+    "30 days from March 15, 2024",
+  ])("does not take the start of a period for the deadline in %j", (raw) => {
+    expect(parseDateOnly(raw)).toBeNull();
+  });
 
   it("normalizes localized amount formats", () => {
     expect(normalizeAmountValue("1.234,56")).toBe(1234.56);
@@ -93,6 +103,8 @@ describe("normalization.util", () => {
     ["Fr. 12.50", "CHF"],
     ["100 USD (92,50 EUR)", "USD"],
     ["US$ 20.00 per month", "USD"],
+    ["US-Dollar", "USD"],
+    ["20,00 US Dollar", "USD"],
     ["1.499,00 DKK inkl. moms", "DKK"],
     ["PLN 1 200,00 brutto", "PLN"],
     ["sek", "SEK"],

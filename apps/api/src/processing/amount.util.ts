@@ -41,6 +41,11 @@ const TOTAL_AMOUNT = new RegExp(
 
 const AMOUNT_WITH_CURRENCY = new RegExp(`${AMOUNT_PATTERN}\\s*${CURRENCY_PATTERN}`, "i");
 
+const AMOUNT_BESIDE_CURRENCY = new RegExp(
+  `${CURRENCY_PATTERN}\\s*${SPACED_AMOUNT_PATTERN}|${SPACED_AMOUNT_PATTERN}\\s*${CURRENCY_PATTERN}`,
+  "i",
+);
+
 const SPACED_AMOUNT = new RegExp(SPACED_AMOUNT_PATTERN);
 
 /** The amount after a label such as "Gesamtbetrag", as written, with an adjacent currency. */
@@ -50,6 +55,10 @@ export const findTotalAmount = (text: string): string | null =>
 /** The first amount that is followed by a currency, as written. */
 export const findAmountWithCurrency = (text: string): string | null =>
   text.match(AMOUNT_WITH_CURRENCY)?.[0] ?? null;
+
+/** The first amount next to a currency, as written: "EUR 149,90" in "inkl. 19 % MwSt. EUR 149,90". */
+export const findAmountBesideCurrency = (text: string): string | null =>
+  text.match(AMOUNT_BESIDE_CURRENCY)?.[0] ?? null;
 
 /** The value of the first amount in a short text such as "EUR 1.234,56". */
 export const findAmountValue = (text: string): number | null =>

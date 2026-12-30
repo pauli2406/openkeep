@@ -1486,7 +1486,7 @@ export class AgenticDocumentIntelligenceService {
         (line) =>
           line.length > 2 &&
           !DOCUMENT_LABEL.test(line) &&
-          !/\bdue\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
+          !/\b(?:over)?due\b|faellig|zahlbar|statement|reference|referenz/i.test(line),
       ) ?? null
     );
   }
