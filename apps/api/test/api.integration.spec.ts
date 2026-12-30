@@ -5118,6 +5118,50 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       ]);
     });
 
+    it("continues a message that an older release imported in part", async () => {
+      const { EmailIngestService } = await import("../src/email-ingest/email-ingest.service");
+      const suffix = randomUUID().slice(0, 8);
+      const attachments = ["first", "second"].map((name) => ({
+        filename: `${name}-${suffix}.pdf`,
+        contentType: "application/pdf",
+        content: Buffer.from(`%PDF-${name}-${suffix}`, "utf8"),
+      }));
+      // The older release gave this document a random id and recorded no message.
+      const older = await documentsService.uploadDocument({
+        principal: { userId: ownerUserId, email: "owner@test.local", type: "api-token" },
+        buffer: attachments[0].content,
+        filename: attachments[0].filename,
+        mimeType: "application/pdf",
+        metadata: { source: "email" },
+      });
+
+      const poll = async (messageId: string, receivedAt: Date) => {
+        const summary = await app.get(EmailIngestService).pollOnce({
+          async fetchUnprocessed() {
+            return [
+              { messageId, from: "billing@vendor.example", subject: "Two", receivedAt, attachments },
+            ];
+          },
+          async markProcessed() {},
+          async close() {},
+        });
+        expect(summary.imported).toBe(1);
+        const { rows } = await databaseService.pool.query<{ document_ids: string[] }>(
+          `SELECT document_ids FROM ingested_emails WHERE message_id = $1`,
+          [messageId],
+        );
+        return rows[0].document_ids;
+      };
+
+      const continued = await poll(`<older-${suffix}@example.com>`, new Date("2026-08-01T08:00:00Z"));
+      expect(continued[0]).toBe(older.id);
+      expect(continued).toHaveLength(2);
+
+      // The same files in another message are filed again, as before.
+      const resent = await poll(`<resent-${suffix}@example.com>`, new Date("2026-08-01T09:00:00Z"));
+      expect(resent.filter((id) => continued.includes(id))).toEqual([]);
+    });
+
     it("leaves finished tasks out of the digest and reminds again when a task is reopened", async () => {
       const { NotificationsService } = await import("../src/notifications/notifications.service");
       const { EmailDigestService } = await import("../src/notifications/email-digest.service");

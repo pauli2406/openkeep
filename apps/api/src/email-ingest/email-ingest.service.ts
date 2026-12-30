@@ -274,7 +274,9 @@ export class EmailIngestService {
     const documentIds: string[] = [];
     for (const [index, attachment] of supported.entries()) {
       const uploaded = await this.documentsService.uploadDocument({
-        id: attachmentDocumentId(message.messageId, index, attachment.content),
+        id:
+          (await this.findUnrecordedImport(message, attachment.content, documentIds)) ??
+          attachmentDocumentId(message.messageId, index, attachment.content),
         principal,
         buffer: attachment.content,
         filename: attachment.filename,
@@ -313,6 +315,35 @@ export class EmailIngestService {
 
     await this.recordMessage(message, "imported", null, documentIds);
     return "imported";
+  }
+
+  /**
+   * Older releases gave documents random ids. If such a release imported part of a
+   * message and then failed, the copy is recognizable: same bytes, from an email,
+   * created after this message was sent, and listed by no recorded message.
+   */
+  private async findUnrecordedImport(
+    message: MailboxMessage,
+    content: Buffer,
+    alreadyUsed: string[],
+  ): Promise<string | undefined> {
+    if (!message.receivedAt) {
+      return undefined;
+    }
+    const { rows } = await this.databaseService.pool.query<{ id: string }>(
+      `SELECT d.id
+       FROM documents d
+       INNER JOIN document_files f ON f.id = d.file_id
+       WHERE f.checksum = $1
+         AND d.source = 'email'
+         AND d.created_at >= $2
+         AND d.id <> ALL($3::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM ingested_emails e WHERE e.document_ids ? d.id::text)
+       ORDER BY d.created_at, d.id
+       LIMIT 1`,
+      [createHash("sha256").update(content).digest("hex"), message.receivedAt, alreadyUsed],
+    );
+    return rows[0]?.id;
   }
 
   private async recordMessage(
