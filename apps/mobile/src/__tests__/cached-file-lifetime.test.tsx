@@ -10,6 +10,7 @@ import { testDocument, testRecord } from "./offline-test-doubles";
 import { renderThemed } from "./render";
 
 const mockEnsure = jest.fn();
+const mockHold = jest.fn();
 const mockRelease = jest.fn(async () => undefined);
 const mockRecord = testRecord(testDocument());
 const mockLoad = jest.fn(async () => mockRecord);
@@ -45,6 +46,7 @@ jest.mock("../offline-archive", () => ({
       cacheSummary: { documentCount: 1, fileStorageBytes: 0, lastCachedAt: null, revision: "r" },
       loadCachedDocument: mockLoad,
       ensureCachedFile: mockEnsure,
+      holdCachedFile: mockHold,
       releaseCachedFile: mockRelease,
       cacheOpenedDocument: jest.fn(),
     };
@@ -72,6 +74,7 @@ it("keeps the file while the screen is open, and decrypts it anew on the next vi
   await act(async () => mockListeners.forEach((update) => update()));
   expect(mockRelease).not.toHaveBeenCalled();
 
+  expect(mockHold).toHaveBeenCalledTimes(1);
   await first.unmount();
   expect(mockRelease).toHaveBeenCalledWith(mockRecord.document.id);
 

@@ -43,6 +43,7 @@ function mockReviewDoc(id: string, fields: Record<string, unknown> = {}) {
 const OUTBOX_KEY = "openkeep.mobile.review-outbox";
 const mockAuthFetch = jest.fn();
 const mockEnsureCachedFile = jest.fn();
+const mockHoldCachedFile = jest.fn();
 const mockReleaseCachedFile = jest.fn();
 let mockOffline = false;
 
@@ -69,6 +70,7 @@ jest.mock("../offline-archive", () => ({
       pageSize: 100,
     })),
     ensureCachedFile: mockEnsureCachedFile,
+    holdCachedFile: mockHoldCachedFile,
     releaseCachedFile: mockReleaseCachedFile,
     cacheOpenedDocument: jest.fn(),
   }),

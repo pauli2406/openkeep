@@ -23,7 +23,8 @@ export function useCachedFile({
   document: ArchiveDocument | undefined;
   enabled: boolean;
 }) {
-  const { cacheSummary, ensureCachedFile, releaseCachedFile } = useOfflineArchive();
+  const { cacheSummary, ensureCachedFile, holdCachedFile, releaseCachedFile } =
+    useOfflineArchive();
   const mount = useId();
 
   const query = useQuery({
@@ -33,12 +34,12 @@ export function useCachedFile({
     gcTime: 0,
   });
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    holdCachedFile(documentId);
+    return () => {
       void releaseCachedFile(documentId);
-    },
-    [documentId, releaseCachedFile],
-  );
+    };
+  }, [documentId, holdCachedFile, releaseCachedFile]);
 
   return { uri: query.data ?? null, isPending: enabled && query.isLoading };
 }

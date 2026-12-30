@@ -120,6 +120,8 @@ type OfflineArchiveContextValue = {
     authFetch: AuthFetch,
     document: ArchiveDocument,
   ) => Promise<string>;
+  /** Announces a viewer, without which `ensureCachedFile` writes no file. */
+  holdCachedFile: (documentId: string) => void;
   releaseCachedFile: (documentId: string) => Promise<void>;
   loadCachedDocument: (documentId: string) => Promise<CachedDocumentRecord | null>;
   queryCachedDocuments: (options?: LoadDocumentsOptions) => Promise<SearchDocumentsResponse>;
@@ -370,7 +372,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
   /**
    * A URI the viewer can open. The bytes are decrypted into the scratch
    * directory for as long as the document is open — a viewer takes a path, not a
-   * buffer — and `releaseCachedFile` deletes that copy when it closes.
+   * buffer — and `releaseCachedFile` deletes that copy when the last one closes.
    */
   const ensureCachedFile = useCallback(async (
     authFetch: AuthFetch,
@@ -424,6 +426,8 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
     return materializer.materialize({ documentId: document.id, extension, chunks });
   }, [applyEviction, fileCache, refreshCacheSummary]);
 
+  const holdCachedFile = useCallback((documentId: string) => materializer.hold(documentId), []);
+
   /** Deletes the decrypted scratch copy; the encrypted original stays. */
   const releaseCachedFile = useCallback(async (documentId: string) => {
     await materializer.release(documentId);
@@ -455,6 +459,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       cacheSummary,
       cacheOpenedDocument,
       ensureCachedFile,
+      holdCachedFile,
       releaseCachedFile,
       loadCachedDocument,
       queryCachedDocuments: queryCachedDocumentsResponse,
@@ -472,6 +477,7 @@ export function OfflineArchiveProvider({ children }: { children: ReactNode }) {
       cacheSummary,
       clearCachedDocuments,
       ensureCachedFile,
+      holdCachedFile,
       cacheDisabledReason,
       cacheOpenError,
       isConnected,

@@ -99,8 +99,15 @@ describe("the decrypted copy a viewer opens", () => {
     };
   }
 
+  /** With one viewer of `doc-1` open. */
+  function createOpenViewer() {
+    const created = createMaterializer();
+    created.materializer.hold("doc-1");
+    return created;
+  }
+
   it("writes the chunks out in order, under the cache directory", async () => {
-    const { files, materializer } = createMaterializer();
+    const { files, materializer } = createOpenViewer();
 
     const uri = await materializer.materialize({
       documentId: "doc-1",
@@ -115,7 +122,7 @@ describe("the decrypted copy a viewer opens", () => {
   });
 
   it("deletes the copy when the viewer closes", async () => {
-    const { files, materializer } = createMaterializer();
+    const { files, materializer } = createOpenViewer();
     const uri = await materializer.materialize({
       documentId: "doc-1",
       extension: ".pdf",
@@ -128,12 +135,72 @@ describe("the decrypted copy a viewer opens", () => {
   });
 
   it("tolerates a release for a document that was never opened", async () => {
-    const { materializer } = createMaterializer();
+    const { materializer } = createOpenViewer();
     await expect(materializer.release("never-opened")).resolves.toBeUndefined();
   });
 
+  it("writes nothing for a viewer that closed while the file was on its way", async () => {
+    const { files, materializer } = createOpenViewer();
+    await materializer.release("doc-1");
+
+    await expect(
+      materializer.materialize({ documentId: "doc-1", extension: ".pdf", chunks: [bytes(10, 1)] }),
+    ).rejects.toThrow("No viewer is open");
+
+    expect([...files.entries.keys()]).not.toContain("file:///caches/openkeep-open/doc-1.pdf");
+  });
+
+  it("deletes a copy whose viewer closes while it is being written", async () => {
+    const { files, materializer } = createOpenViewer();
+    const append = files.appendBytes;
+    let released: Promise<void> | undefined;
+    files.appendBytes = async (...chunk) => {
+      released ??= materializer.release("doc-1");
+      await append(...chunk);
+    };
+
+    const uri = await materializer.materialize({
+      documentId: "doc-1",
+      extension: ".pdf",
+      chunks: [bytes(10, 1), bytes(10, 2)],
+    });
+    await released;
+
+    expect(files.entries.has(uri)).toBe(false);
+  });
+
+  it("keeps the copy until the last viewer of the document closes", async () => {
+    const { files, materializer } = createOpenViewer();
+    materializer.hold("doc-1");
+    const uri = await materializer.materialize({
+      documentId: "doc-1",
+      extension: ".pdf",
+      chunks: [bytes(10, 1)],
+    });
+
+    await materializer.release("doc-1");
+    expect(files.entries.has(uri)).toBe(true);
+    await materializer.release("doc-1");
+    expect(files.entries.has(uri)).toBe(false);
+  });
+
+  it("does not mix the bytes of two viewers that open at once", async () => {
+    const { files, materializer } = createOpenViewer();
+    materializer.hold("doc-1");
+    const open = () =>
+      materializer.materialize({
+        documentId: "doc-1",
+        extension: ".pdf",
+        chunks: [bytes(10, 1), bytes(10, 2)],
+      });
+
+    const [uri] = await Promise.all([open(), open()]);
+
+    expect(files.entries.get(uri)).toBe(20);
+  });
+
   it("sweeps a copy a crash left behind", async () => {
-    const { files, materializer } = createMaterializer();
+    const { files, materializer } = createOpenViewer();
     const uri = await materializer.materialize({
       documentId: "doc-1",
       extension: ".pdf",
@@ -148,7 +215,7 @@ describe("the decrypted copy a viewer opens", () => {
   });
 
   it("replaces a stale copy rather than appending to it", async () => {
-    const { files, materializer } = createMaterializer();
+    const { files, materializer } = createOpenViewer();
     await materializer.materialize({ documentId: "doc-1", extension: ".pdf", chunks: [bytes(80, 1)] });
 
     const uri = await materializer.materialize({
@@ -161,7 +228,7 @@ describe("the decrypted copy a viewer opens", () => {
   });
 
   it("writes nothing rather than an empty file when there are no bytes at all", async () => {
-    const { files, materializer } = createMaterializer();
+    const { files, materializer } = createOpenViewer();
 
     const uri = await materializer.materialize({
       documentId: "doc-1",
