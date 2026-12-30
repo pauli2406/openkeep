@@ -144,6 +144,8 @@ Examples of important event names:
 - `document.processing_completed_review_pending`
 - `document.processing_retry_scheduled`
 - `document.processing_failed_final`
+- `document.processing_follow_up_failed` (the document is ready; a step after storing it failed)
+- `document.correspondent_alias_failed`
 - `document.embedding_enqueue_failed`
 
 ## What to Monitor First

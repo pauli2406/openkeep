@@ -35,8 +35,11 @@ import { ObjectStorageService } from "../src/common/storage/storage.service";
 import { DocumentsService } from "../src/documents/documents.service";
 import { CorrespondentIntelligenceService } from "../src/explorer/correspondent-intelligence.service";
 import { ExplorerService } from "../src/explorer/explorer.service";
+import { METADATA_EXTRACTOR } from "../src/processing/constants";
+import { CorrespondentResolutionService } from "../src/processing/correspondent-resolution.service";
 import { padEmbedding, serializeHalfVector } from "../src/processing/embedding.util";
 import { ProcessingService } from "../src/processing/processing.service";
+import type { MetadataExtractor } from "../src/processing/provider.types";
 import { categorySlug, createDefaultCategoryValues } from "../src/taxonomies/default-categories";
 import {
   DEFAULT_DOCUMENT_TYPE_NAMES,
@@ -1170,6 +1173,188 @@ describe.skipIf(!shouldRun)("API integration (Postgres + MinIO)", () => {
       .from(documentTagLinks)
       .where(eq(documentTagLinks.documentId, documentId));
     expect(links).toHaveLength(2);
+  });
+
+  describe("results of a processing run", () => {
+    const upload = async (title: string) => {
+      const response = await request(app.getHttpServer())
+        .post("/api/documents")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .field("title", title)
+        .attach(
+          "file",
+          Buffer.from(
+            `${title}\nInvoice Number: ${randomUUID()}\nInvoice Date: 2025-02-10\nAmount Due: EUR 42,50\n`,
+            "utf8",
+          ),
+          { filename: "invoice.txt", contentType: "text/plain" },
+        );
+      expect(response.status).toBe(201);
+      return response.body.id as string;
+    };
+    const process = (documentId: string) =>
+      processingService.processDocument({ documentId, force: true, parseProvider: "local-ocr" });
+    const load = async (documentId: string) => {
+      const [row] = await databaseService.db
+        .select()
+        .from(documents)
+        .where(eq(documents.id, documentId));
+      return row!;
+    };
+
+    it("keeps the document ready when learning the correspondent's alias fails", async () => {
+      const documentId = await upload("Muster Werkstatt GmbH");
+      const persistAlias = vi
+        .spyOn(app.get(CorrespondentResolutionService), "persistAlias")
+        .mockRejectedValue(new Error("connection lost"));
+
+      try {
+        await process(documentId);
+        expect(persistAlias).toHaveBeenCalled();
+      } finally {
+        persistAlias.mockRestore();
+      }
+
+      const document = await load(documentId);
+      expect(document.status).toBe("ready");
+      expect(document.lastProcessingError).toBeNull();
+      expect(document.embeddingStatus).toBe("queued");
+    });
+
+    it("ignores locked ids whose tag, type, or correspondent no longer exists", async () => {
+      const documentId = await upload("Muster Garten GmbH");
+      const [tag] = await databaseService.db
+        .insert(tags)
+        .values({ name: `Garten ${documentId}`, slug: `garten-${documentId}` })
+        .returning();
+      await databaseService.db
+        .update(documents)
+        .set({
+          metadata: {
+            manual: {
+              lockedFields: ["tagIds", "documentTypeId", "correspondentId", "amount"],
+              values: {
+                tagIds: [randomUUID(), tag!.id],
+                documentTypeId: randomUUID(),
+                correspondentId: randomUUID(),
+                amount: 99.5,
+              },
+              updatedAt: null,
+              updatedByUserId: null,
+            },
+          },
+        })
+        .where(eq(documents.id, documentId));
+
+      await process(documentId);
+
+      const document = await load(documentId);
+      expect(document.status).toBe("ready");
+      expect(document.amount).toBe("99.50");
+      expect(document.documentTypeId).not.toBeNull();
+      expect(document.correspondentId).not.toBeNull();
+      expect(document.metadata.manual).toMatchObject({
+        lockedFields: ["tagIds", "amount"],
+        values: { tagIds: [tag!.id], amount: 99.5 },
+      });
+      const links = await databaseService.db
+        .select({ tagId: documentTagLinks.tagId })
+        .from(documentTagLinks)
+        .where(eq(documentTagLinks.documentId, documentId));
+      expect(links).toEqual([{ tagId: tag!.id }]);
+    });
+
+    it("keeps the email a document came from, also when it is recorded during the run", async () => {
+      const documentId = await upload("Muster Druck GmbH");
+      const email = { from: "billing@vendor.example", subject: "Rechnung", receivedAt: null };
+      const extractor = app.get<MetadataExtractor>(METADATA_EXTRACTOR);
+      const extract = extractor.extract.bind(extractor);
+      const spy = vi.spyOn(extractor, "extract").mockImplementation(async (input) => {
+        await databaseService.db
+          .update(documents)
+          .set({ metadata: { email } })
+          .where(eq(documents.id, documentId));
+        return extract(input);
+      });
+
+      try {
+        await process(documentId);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await load(documentId)).metadata.email).toEqual(email);
+
+      await process(documentId);
+      expect((await load(documentId)).metadata.email).toEqual(email);
+
+      await databaseService.db.delete(documents).where(eq(documents.id, documentId));
+    });
+  });
+
+  it("counts every open deadline of the month, also those already past", async () => {
+    const [correspondent] = await databaseService.db
+      .insert(correspondents)
+      .values({ name: "Deadline Muster", slug: "deadline-muster", normalizedName: "deadline muster" })
+      .returning();
+    const [file] = await databaseService.db
+      .insert(documentFiles)
+      .values({
+        checksum: randomUUID().replace(/-/g, "").padEnd(64, "f"),
+        storageKey: `fixtures/${randomUUID()}/deadline.pdf`,
+        originalFilename: "deadline.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 512,
+      })
+      .returning();
+    const inserted = await databaseService.db
+      .insert(documents)
+      .values(
+        ["2024-05-31", "2024-06-01", "2024-06-10", "2024-06-30", "2024-07-01"].map((dueDate) => ({
+          ownerUserId,
+          fileId: file!.id,
+          title: `Due ${dueDate}`,
+          source: "upload" as const,
+          mimeType: "application/pdf",
+          status: "ready" as const,
+          correspondentId: correspondent!.id,
+          dueDate: new Date(dueDate),
+          amount: "10.50",
+          currency: "EUR",
+          metadata: {},
+        })),
+      )
+      .returning({ id: documents.id });
+
+    const june = {
+      correspondentId: correspondent!.id,
+      dueDateFrom: "2024-06-01",
+      dueDateTo: "2024-06-30",
+    };
+    const items = await explorerService.listDeadlineItems({ ...june, limit: 2 });
+    expect(items.map((item) => item.title)).toEqual(["Due 2024-06-01", "Due 2024-06-10"]);
+    expect(await explorerService.summarizeDeadlineItems(june)).toEqual({
+      totalCount: 3,
+      totalAmount: 31.5,
+      currency: "EUR",
+    });
+    // Without a start the list stays what the dashboard shows: deadlines from today on.
+    expect(
+      await explorerService.listDeadlineItems({ correspondentId: correspondent!.id }),
+    ).toEqual([]);
+
+    await databaseService.db
+      .update(documents)
+      .set({ currency: "USD" })
+      .where(eq(documents.id, inserted[1]!.id));
+    expect(await explorerService.summarizeDeadlineItems(june)).toEqual({
+      totalCount: 3,
+      totalAmount: null,
+      currency: null,
+    });
+
+    await databaseService.db
+      .delete(documents)
+      .where(eq(documents.correspondentId, correspondent!.id));
   });
 
   it("answers grounded questions with citations", async () => {

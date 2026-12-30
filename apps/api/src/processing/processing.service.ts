@@ -31,7 +31,7 @@ import slugify from "slugify";
 
 import { AppConfigService } from "../common/config/app-config.service";
 import { shareArchive } from "../common/db/archive-lock";
-import { DatabaseService } from "../common/db/database.service";
+import { DatabaseService, type DatabaseTransaction } from "../common/db/database.service";
 import { MetricsService } from "../common/metrics/metrics.service";
 import { ObjectStorageService } from "../common/storage/storage.service";
 import { CorrespondentIntelligenceService } from "../explorer/correspondent-intelligence.service";
@@ -166,7 +166,6 @@ export class ProcessingService {
         ownerUserId: documents.ownerUserId,
         title: documents.title,
         mimeType: documents.mimeType,
-        metadata: documents.metadata,
         existingSearchablePdfStorageKey: documents.searchablePdfStorageKey,
         storageKey: documentFiles.storageKey,
         originalFilename: documentFiles.originalFilename,
@@ -191,6 +190,7 @@ export class ProcessingService {
     });
 
     const processStartedAt = Date.now();
+    let committed = false;
 
     try {
       void this.answerProvider;
@@ -256,9 +256,19 @@ export class ProcessingService {
         payload.processingJobId,
         parsed.searchablePdfPath,
       );
-      const mergedArchiveFields = this.applyManualOverrides(
-        record.metadata,
-        {
+      const extractedCorrespondent = this.readCorrespondentExtraction(metadata.metadata);
+      const mergedArchiveFields = await this.databaseService.db.transaction(async (tx) => {
+        // Read again: corrections and email details may have arrived since the start.
+        const [current] = await tx
+          .select({ metadata: documents.metadata })
+          .from(documents)
+          .where(eq(documents.id, payload.documentId))
+          .for("update");
+        if (!current) {
+          throw new NotFoundException("Document not found");
+        }
+        const manualOverrides = await this.readExistingManualOverrides(tx, current.metadata);
+        const mergedArchiveFields = this.applyManualOverrides(manualOverrides, {
           issueDate: metadata.issueDate,
           dueDate: metadata.dueDate,
           expiryDate: metadata.expiryDate,
@@ -270,23 +280,21 @@ export class ProcessingService {
           correspondentId,
           documentTypeId,
           tagIds,
-        },
-      );
-      const extractedCorrespondent = this.readCorrespondentExtraction(metadata.metadata);
-      const documentMetadata = this.buildDocumentMetadata({
-        metadata,
-        existingMetadata: record.metadata,
-        parsed,
-        chunks,
-        reviewReasons,
-        fallbackUsed,
-        fallbackProvider,
-        embeddingConfigured: this.embeddingProviderRegistry.isConfigured(),
-        embeddingProvider: this.embeddingProviderRegistry.getActiveProviderId(),
-        embeddingModel: this.embeddingProviderRegistry.getActiveProviderModel(),
-      });
+        });
+        const documentMetadata = this.buildDocumentMetadata({
+          metadata,
+          manualOverrides,
+          email: current.metadata.email,
+          parsed,
+          chunks,
+          reviewReasons,
+          fallbackUsed,
+          fallbackProvider,
+          embeddingConfigured: this.embeddingProviderRegistry.isConfigured(),
+          embeddingProvider: this.embeddingProviderRegistry.getActiveProviderId(),
+          embeddingModel: this.embeddingProviderRegistry.getActiveProviderModel(),
+        });
 
-      await this.databaseService.db.transaction(async (tx) => {
         await tx.delete(documentPages).where(eq(documentPages.documentId, payload.documentId));
         await tx
           .delete(documentTextBlocks)
@@ -396,7 +404,10 @@ export class ProcessingService {
             chunkCount: chunks.length,
           },
         });
+
+        return mergedArchiveFields;
       });
+      committed = true;
 
       if (
         record.existingSearchablePdfStorageKey &&
@@ -418,34 +429,19 @@ export class ProcessingService {
         this.metricsService.incrementParseFallbackUsageTotal();
       }
       if (
-        extractedCorrespondent.rawName &&
         mergedArchiveFields.correspondentId &&
         mergedArchiveFields.correspondentId === correspondentId
       ) {
-        await this.correspondentResolutionService.persistAlias({
-          correspondentId: mergedArchiveFields.correspondentId,
-          alias: extractedCorrespondent.rawName,
-          source:
-            extractedCorrespondent.matchStrategy === "llm_choice" ||
-            extractedCorrespondent.matchStrategy === "new"
-              ? "llm"
-              : "import",
-          confidence: extractedCorrespondent.confidence,
-          canonicalName: metadata.correspondentName,
-        });
-        await this.correspondentResolutionService.applyAliasToUnresolvedDocuments({
-          correspondentId: mergedArchiveFields.correspondentId,
-          alias: extractedCorrespondent.rawName,
-          resolvedName: metadata.correspondentName ?? extractedCorrespondent.resolvedName ?? "",
-          confidence: extractedCorrespondent.confidence,
-          matchStrategy:
-            extractedCorrespondent.matchStrategy === "exact" ||
-            extractedCorrespondent.matchStrategy === "alias" ||
-            extractedCorrespondent.matchStrategy === "fuzzy" ||
-            extractedCorrespondent.matchStrategy === "llm_choice"
-              ? extractedCorrespondent.matchStrategy
-              : "alias",
+        await this.learnCorrespondentAlias(
+          mergedArchiveFields.correspondentId,
+          extractedCorrespondent,
+          metadata.correspondentName,
+        ).catch((error: unknown) => {
+          this.logStructured("warn", "document.correspondent_alias_failed", {
+            documentId: payload.documentId,
+            error: String(error),
           });
+        });
       }
       if (mergedArchiveFields.correspondentId) {
         await this.correspondentIntelligenceService.enqueueRefresh(mergedArchiveFields.correspondentId);
@@ -489,6 +485,15 @@ export class ProcessingService {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown processing failure";
+      if (committed) {
+        // The document is stored and ready; repeating or failing the job would undo that.
+        this.logStructured("error", "document.processing_follow_up_failed", {
+          documentId: payload.documentId,
+          processingJobId: payload.processingJobId,
+          error: message,
+        });
+        return;
+      }
       const finalFailure = retryCount >= this.configService.get("PROCESSING_RETRY_LIMIT");
 
       if (finalFailure) {
@@ -1396,6 +1401,35 @@ export class ProcessingService {
     throw new Error(`Failed to create correspondent for ${trimmedName}`);
   }
 
+  private async learnCorrespondentAlias(
+    correspondentId: string,
+    extraction: ReturnType<ProcessingService["readCorrespondentExtraction"]>,
+    canonicalName: string | null,
+  ): Promise<void> {
+    const { rawName, resolvedName, matchStrategy, confidence } = extraction;
+    if (!rawName) {
+      return;
+    }
+
+    await this.correspondentResolutionService.persistAlias({
+      correspondentId,
+      alias: rawName,
+      source: matchStrategy === "llm_choice" || matchStrategy === "new" ? "llm" : "import",
+      confidence,
+      canonicalName,
+    });
+    await this.correspondentResolutionService.applyAliasToUnresolvedDocuments({
+      correspondentId,
+      alias: rawName,
+      resolvedName: canonicalName ?? resolvedName ?? "",
+      confidence,
+      matchStrategy:
+        matchStrategy === "exact" || matchStrategy === "fuzzy" || matchStrategy === "llm_choice"
+          ? matchStrategy
+          : "alias",
+    });
+  }
+
   async persistManualCorrespondentAlias(input: {
     documentId: string;
     correspondentId: string;
@@ -1510,8 +1544,50 @@ export class ProcessingService {
     return [...ids];
   }
 
+  /**
+   * Merging or deleting taxonomy entries once left their ids in the overrides of
+   * documents. Such an id is dropped, because writing it back would fail.
+   */
+  private async readExistingManualOverrides(
+    tx: DatabaseTransaction,
+    metadata: Record<string, unknown>,
+  ): Promise<ManualOverrides> {
+    const overrides = this.readManualOverrides(metadata);
+    const { correspondentId, documentTypeId, tagIds } = overrides.values;
+    const lockedFields = new Set(overrides.lockedFields);
+    const values = { ...overrides.values };
+
+    if (correspondentId) {
+      const found = await tx
+        .select({ id: correspondents.id })
+        .from(correspondents)
+        .where(eq(correspondents.id, correspondentId));
+      if (found.length === 0) {
+        lockedFields.delete("correspondentId");
+        delete values.correspondentId;
+      }
+    }
+    if (documentTypeId) {
+      const found = await tx
+        .select({ id: documentTypes.id })
+        .from(documentTypes)
+        .where(eq(documentTypes.id, documentTypeId));
+      if (found.length === 0) {
+        lockedFields.delete("documentTypeId");
+        delete values.documentTypeId;
+      }
+    }
+    if (tagIds && tagIds.length > 0) {
+      const found = await tx.select({ id: tags.id }).from(tags).where(inArray(tags.id, tagIds));
+      const existingIds = new Set(found.map((tag) => tag.id));
+      values.tagIds = tagIds.filter((id) => existingIds.has(id));
+    }
+
+    return { ...overrides, lockedFields: [...lockedFields], values };
+  }
+
   private applyManualOverrides(
-    existingMetadata: Record<string, unknown>,
+    manualOverrides: ManualOverrides,
     extracted: {
       issueDate: Date | null;
       dueDate: Date | null;
@@ -1526,8 +1602,6 @@ export class ProcessingService {
       tagIds: string[];
     },
   ) {
-    const manualOverrides = this.readManualOverrides(existingMetadata);
-
     return {
       issueDate: this.isFieldLocked(manualOverrides, "issueDate")
         ? this.toDateOrNull(manualOverrides.values.issueDate)
@@ -1681,7 +1755,8 @@ export class ProcessingService {
 
   private buildDocumentMetadata(input: {
     metadata: { confidence: number; metadata: Record<string, unknown>; summary: string | null };
-    existingMetadata: Record<string, unknown>;
+    manualOverrides: ManualOverrides;
+    email: unknown;
     parsed: {
       provider: DocumentMetadata["parseProvider"];
       parseStrategy: string;
@@ -1748,9 +1823,8 @@ export class ProcessingService {
 
     return {
       ...input.metadata.metadata,
-      ...(this.readManualOverrides(input.existingMetadata).lockedFields.length > 0
-        ? { manual: this.readManualOverrides(input.existingMetadata) }
-        : {}),
+      ...(input.manualOverrides.lockedFields.length > 0 ? { manual: input.manualOverrides } : {}),
+      ...(input.email ? { email: input.email } : {}),
       ...(typeof input.metadata.summary === "string" && input.metadata.summary.trim().length > 0
         ? { summary: input.metadata.summary.trim() }
         : {}),
