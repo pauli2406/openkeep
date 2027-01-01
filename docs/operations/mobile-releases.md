@@ -88,6 +88,35 @@ and store:
 Both then live on EAS. There is no certificate in git, no keychain to export, no
 `match` repository to maintain.
 
+#### The share extension
+
+`OpenKeep Import`, the entry in other apps' share sheets, is a second iOS target with
+its own bundle identifier, `com.openkeep.mobile.share-extension`. It hands files to the
+app through the App Group `group.com.openkeep.mobile`. The release workflow builds
+non-interactively, so it cannot register either with Apple. Do this once before the
+first release that contains the extension:
+
+1. **developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → + →
+   App Groups**: register `group.com.openkeep.mobile`.
+2. Open the `com.openkeep.mobile` identifier, tick **App Groups**, and assign that
+   group.
+3. **+ → App IDs → App**: register `com.openkeep.mobile.share-extension`, tick
+   **App Groups**, and assign the same group.
+4. Run `pnpm exec eas credentials --platform ios` again and choose the **production**
+   profile. EAS lists both targets, `OpenKeep` and `OpenKeepImport`. Let it create a
+   provisioning profile for each, so the main app's profile is regenerated with the
+   App Group in it.
+
+Steps 1 to 3 are what EAS does by itself in an interactive `eas build`, so running
+one build from a terminal instead is equally good. It costs one of the month's builds.
+
+If the workflow's build stops at a provisioning profile that "doesn't include the
+com.apple.security.application-groups entitlement", one of the identifiers is missing
+the group. Fix it in the portal and regenerate that profile.
+
+A development build (`APP_VARIANT=development`) uses `com.openkeep.mobile.dev` and
+`group.com.openkeep.mobile.dev` in the same way.
+
 ### 4. App Store Connect API key — let EAS generate that too
 
 In the same `eas credentials --platform ios` session:
@@ -221,6 +250,9 @@ screenshots:
 - [ ] **Open a PDF and an image.** `react-native-pdf` is stubbed as an empty sheet
       in the screenshot suite, so nothing about real rendering is covered.
 - [ ] **Scan a document** through the OS scanner, and share a file out.
+- [ ] **Share into the app**: from Mail or Files, share one PDF, then several,
+      to `OpenKeep Import`. Do it once with the app closed, once with it in the
+      background, and once while signed out.
 - [ ] **Swipe to skip a review**, and confirm one — including taking it back inside
       the undo window.
 - [ ] **Both themes**, including whatever the OS theme switch does to native

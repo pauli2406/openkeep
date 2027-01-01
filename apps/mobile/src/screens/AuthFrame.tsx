@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gradient } from "../components/layout";
+import { Notice } from "../components/ui";
 import { useI18n } from "../i18n";
+import { usePendingShareCount } from "../share-intake";
 import { createThemedStyles, radii } from "../theme";
 import { text } from "../typography";
 
@@ -28,6 +30,7 @@ export function AuthFrame({
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
+  const pendingShare = usePendingShareCount();
   return (
     <KeyboardAvoidingView
       style={styles.root}
@@ -46,6 +49,16 @@ export function AuthFrame({
           </View>
           <Text style={styles.headline}>{t("auth.brandHeadline")}</Text>
         </Gradient>
+
+        {pendingShare > 0 ? (
+          <Notice
+            label={
+              pendingShare === 1
+                ? t("share.waitingOne")
+                : t("share.waitingMany").replace("{count}", String(pendingShare))
+            }
+          />
+        ) : null}
 
         <View style={styles.form}>
           {top}

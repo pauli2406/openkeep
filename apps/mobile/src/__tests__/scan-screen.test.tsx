@@ -10,11 +10,13 @@ import { ScanScreen } from "../screens/ScanScreen";
 const mockAuthFetch = jest.fn();
 const mockNavigate = jest.fn();
 let mockOffline = false;
+let mockRouteParams: { shared?: { id: string; files: unknown[] } } | undefined;
 
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useScrollToTop: jest.fn(),
   useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
+  useRoute: () => ({ params: mockRouteParams }),
 }));
 
 jest.mock("../auth", () => ({
@@ -76,6 +78,7 @@ async function renderScan() {
 
 beforeEach(() => {
   mockOffline = false;
+  mockRouteParams = undefined;
   mockNavigate.mockReset();
   mockAuthFetch.mockReset();
   mockAuthFetch.mockImplementation(async (path: string) => {
@@ -263,6 +266,53 @@ describe("offline", () => {
     });
 
     fireEvent.press(view.getByText("Upload this PDF"));
+    expect(mockAuthFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("files shared from another app (#295)", () => {
+  function shared(...names: string[]) {
+    mockRouteParams = {
+      shared: {
+        id: `share-${names.join("-")}`,
+        files: names.map((name) => ({
+          uri: `file:///cache/shared/${name}`,
+          name,
+          size: 2048,
+          mimeType: name.endsWith(".pdf") ? "application/pdf" : "image/jpeg",
+        })),
+      },
+    };
+  }
+
+  it("put one file on the draft, as if it had been picked", async () => {
+    shared("rechnung.pdf");
+    const view = await renderScan();
+
+    await waitFor(() => expect(view.getByText("Upload this PDF")).toBeTruthy());
+    expect(view.getByText("rechnung.pdf")).toBeTruthy();
+    expect(uploads()).toHaveLength(0);
+  });
+
+  it("send several straight to the queue", async () => {
+    mockAuthFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/documents" && init?.method === "POST") {
+        return ok({ id: `doc-${uploads().length}`, duplicateOf: null });
+      }
+      return ok({ status: "pending" });
+    });
+    shared("a.pdf", "b.jpg");
+    await renderScan();
+
+    await waitFor(() => expect(uploads()).toHaveLength(2));
+  });
+
+  it("explain, offline, why several cannot be taken", async () => {
+    mockOffline = true;
+    shared("a.pdf", "b.jpg");
+    const view = await renderScan();
+
+    await waitFor(() => expect(view.getByText(/You are offline, so the shared files/)).toBeTruthy());
     expect(mockAuthFetch).not.toHaveBeenCalled();
   });
 });

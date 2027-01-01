@@ -60,6 +60,20 @@ Scanned pages become one PDF. Below them sits an optional title; everything else
 the document. One chosen file waits on this draft as well, while several files upload straight
 away.
 
+### From Another App
+
+PDFs and images can also come from other apps. In Mail, Files, Photos or a banking app, tap
+Share and pick `OpenKeep Import`. OpenKeep opens on the import screen with the files already
+there, and they are handled the same way as files chosen in the app:
+
+- One file waits on the draft, so you can give it a title before it uploads.
+- Several files upload straight away.
+
+If you are not signed in, the shared files wait. The sign-in screen says so, and they open in
+import once you are in. While offline, a single shared file is kept as a draft on the phone.
+Several shared files cannot be taken offline; the import screen tells you to share them again
+once you are back online.
+
 Each upload gets its own row showing how far it has come: upload, OCR, extraction, embedding.
 A failed row can be retried. A file already in the archive is flagged as a duplicate, with
 `Open original` next to it.
